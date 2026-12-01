@@ -24,14 +24,15 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+from django.core.mail import EmailMessage
 
 from .forms import (
     BannerForm, CategoriaForm, CondicionForm, CondicionNombreForm, DireccionForm,
-    FranquiciaForm, LineaForm, PedidoForm, ProductoForm, TipoForm,
+    FranquiciaForm, LineaForm, PedidoForm, ProductoForm, TipoForm,CotizacionForm
 )
 from .models import (
     Banner, Categoria, Condicion, Direccion, Franquicia, Linea, Pedido,
-    PedidoItem, Producto, TipoProducto, registrar_venta_fisica,
+    PedidoItem, Producto, TipoProducto, registrar_venta_fisica,Cotizacion
 )
 
 
@@ -510,7 +511,36 @@ def rastrear_pedido(request):
         "codigo": codigo,
         "telefono": telefono,
     })
-
+def cotizacion(request):
+    if request.method == "POST":
+        form = CotizacionForm(request.POST)
+        if form.is_valid():
+            c = form.save()
+            destino = getattr(settings, "COTIZACIONES_EMAIL", "")
+            if destino:
+                cuerpo = (
+                    f"Nueva solicitud de cotización\n\n"
+                    f"Producto: {c.producto}\n"
+                    f"Descripción:\n{c.descripcion}\n\n"
+                    f"Cliente: {c.nombre}\n"
+                    f"Correo: {c.email or '—'}\n"
+                    f"Teléfono: {c.telefono or '—'}\n\n"
+                    f"Ver en el panel: {settings.SITE_URL}{reverse('panel_cotizaciones')}"
+                )
+                EmailMessage(
+                    subject=f"Cotización: {c.producto}",
+                    body=cuerpo,
+                    to=[destino],
+                    reply_to=[c.email] if c.email else None,
+                ).send(fail_silently=True)
+            messages.success(request, "¡Recibimos tu solicitud! Te contactaremos pronto.")
+            return redirect("cotizacion")
+    else:
+        inicial = {}
+        if request.user.is_authenticated:
+            inicial = {"nombre": request.user.get_full_name(), "email": request.user.email}
+        form = CotizacionForm(initial=inicial)
+    return render(request, "tienda/cotizaciones.html", {"form": form})
 
 # ======================================================================
 # Pagos con Mercado Pago (API de Orders)
@@ -1362,3 +1392,24 @@ def panel_estado_borrar(request, pk):
     else:
         messages.success(request, f"Estado «{etiqueta}» eliminado.")
     return redirect("panel_clasificacion")
+@solo_admin
+def panel_cotizaciones(request):
+    ver = request.GET.get("ver", "nuevas")
+    cotizaciones = Cotizacion.objects.all()
+    if ver != "todas":
+        cotizaciones = cotizaciones.filter(atendida=False)
+    return render(request, "tienda/panel_cotizaciones.html", {
+        "seccion": "cotizaciones",
+        "cotizaciones": cotizaciones,
+        "ver": ver,
+        "n_nuevas": Cotizacion.objects.filter(atendida=False).count(),
+    })
+
+
+@solo_admin
+@require_POST
+def panel_cotizacion_atendida(request, pk):
+    c = get_object_or_404(Cotizacion, pk=pk)
+    c.atendida = not c.atendida
+    c.save(update_fields=["atendida"])
+    return redirect(f"{reverse('panel_cotizaciones')}?ver={request.POST.get('ver', 'nuevas')}")

@@ -82,11 +82,13 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+
+                # Redes sociales
+                'tienda.context_processors.redes_sociales',
             ],
         },
     },
 ]
-
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
@@ -200,6 +202,9 @@ MP_WEBHOOK_SECRET = os.environ.get("MP_WEBHOOK_SECRET", "")
 TRANSFER_BANCO = os.environ.get("TRANSFER_BANCO", "")
 TRANSFER_BENEFICIARIO = os.environ.get("TRANSFER_BENEFICIARIO", "")
 TRANSFER_CLABE = os.environ.get("TRANSFER_CLABE", "")
+TIKTOK_URL = os.environ.get("TIKTOK_URL", "")
+INSTAGRAM_URL = os.environ.get("INSTAGRAM_URL", "")
+FACEBOOK_URL = os.environ.get("FACEBOOK_URL", "")
 
 
 # Seguridad en producción (solo cuando DEBUG es False)

@@ -51,4 +51,7 @@ urlpatterns = [
     path("administrar/productos/<int:pk>/borrar/", views.panel_producto_borrar, name="panel_producto_borrar"),
     path("administrar/estados/<int:pk>/editar/", views.panel_estado_editar, name="panel_estado_editar"),
     path("administrar/estados/<int:pk>/borrar/", views.panel_estado_borrar, name="panel_estado_borrar"),
+    path("cotizacion/", views.cotizacion, name="cotizacion"),
+    path("administrar/cotizaciones/", views.panel_cotizaciones, name="panel_cotizaciones"),
+    path("administrar/cotizaciones/<int:pk>/atendida/", views.panel_cotizacion_atendida, name="panel_cotizacion_atendida"),
 ]

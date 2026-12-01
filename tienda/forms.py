@@ -6,7 +6,7 @@ from django.db import transaction
 
 from .models import (
     Banner, Categoria, Condicion, Direccion, Franquicia, Linea, Pedido,
-    Producto, ProductoImagen, TipoProducto, armar_direccion, clave_normalizada,
+    Producto, ProductoImagen, TipoProducto, armar_direccion, clave_normalizada,Cotizacion
 )
 
 MAX_FOTOS_POR_VEZ = 8
@@ -441,3 +441,30 @@ class BannerForm(forms.ModelForm):
         if imagen and hasattr(imagen, "content_type") and imagen.size > 5 * 1024 * 1024:
             raise forms.ValidationError("La imagen no debe pasar de 5 MB.")
         return imagen
+class CotizacionForm(forms.ModelForm):
+    # Campo trampa contra spam: las personas no lo ven, los robots sí lo llenan.
+    sitio_web = forms.CharField(required=False, label="")
+
+    class Meta:
+        model = Cotizacion
+        fields = ["nombre", "email", "telefono", "producto", "descripcion"]
+        widgets = {
+            "producto": forms.TextInput(attrs={"placeholder": "Ej. Nendoroid Gojo Satoru"}),
+            "descripcion": forms.Textarea(attrs={
+                "rows": 4,
+                "placeholder": "Versión, tamaño, si lo quieres nuevo o usado, tu presupuesto…",
+            }),
+            "telefono": forms.TextInput(attrs={"placeholder": "10 dígitos"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _estilizar(self.fields)
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get("sitio_web"):
+            raise ValidationError("No pudimos enviar tu solicitud.")
+        if not datos.get("email") and not datos.get("telefono"):
+            raise ValidationError("Déjanos un correo o un teléfono para responderte.")
+        return datos

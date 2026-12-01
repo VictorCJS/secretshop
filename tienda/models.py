@@ -464,3 +464,23 @@ class Direccion(models.Model):
         # Solo una dirección puede ser la principal.
         if self.principal:
             Direccion.objects.filter(usuario=self.usuario).exclude(pk=self.pk).update(principal=False)
+
+class Cotizacion(models.Model):
+    nombre = models.CharField("Tu nombre", max_length=120)
+    email = models.EmailField("Correo", blank=True)
+    telefono = models.CharField("Teléfono o WhatsApp", max_length=30, blank=True)
+    producto = models.CharField("Producto que buscas", max_length=200)
+    descripcion = models.TextField(
+        "Descripción",
+        help_text="Personaje, línea, tamaño, condición, presupuesto… lo que nos ayude a encontrarlo.",
+    )
+    atendida = models.BooleanField(default=False)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "cotización"
+        verbose_name_plural = "cotizaciones"
+        ordering = ["atendida", "-creado"]
+
+    def __str__(self):
+        return f"{self.producto} · {self.nombre}"

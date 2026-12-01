@@ -10,7 +10,7 @@
     <li class="nav-item"><a class="nav-link {% if seccion == 'banners' %}active{% endif %}" href="{% url 'panel_banners' %}">Banners</a></li>
     <li class="nav-item"><a class="nav-link {% if seccion == 'venta_fisica' %}active{% endif %}" href="{% url 'panel_venta_fisica' %}">Vender en tienda</a></li>
     <li class="nav-item"><a class="nav-link {% if seccion == 'ventas' %}active{% endif %}" href="{% url 'panel_ventas' %}">Corte y ventas</a></li>
-
+     <li class="nav-item"><a class="nav-link {% if seccion == 'cotizaciones' %}active{% endif %}" href="{% url 'panel_cotizaciones' %}">Cotizaciones</a>
 </ul>
 {% block panel %}{% endblock %}
 {% endblock %}
