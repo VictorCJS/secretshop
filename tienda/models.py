@@ -14,6 +14,7 @@ ALFABETO_CODIGO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 def generar_codigo_pedido():
     return "".join(secrets.choice(ALFABETO_CODIGO) for _ in range(8))
 
+
 def clave_normalizada(texto):
     """Para comparar nombres sin importar mayúsculas, acentos ni espacios extra."""
     texto = unicodedata.normalize("NFD", " ".join((texto or "").split()).lower())
@@ -36,6 +37,8 @@ def armar_direccion(calle, colonia, codigo_postal, ciudad, entidad, referencia="
     if referencia:
         lineas.append(f"Ref.: {referencia}")
     return "\n".join(lineas)
+
+
 def validar_enlace(valor):
     """Solo se permiten direcciones del propio sitio (/...) o http(s)://..."""
     if not valor:
@@ -44,6 +47,7 @@ def validar_enlace(valor):
     externo = valor.startswith(("http://", "https://"))
     if not (propio or externo):
         raise ValidationError("Usa una dirección que empiece con / (de tu sitio) o con https://")
+
 
 class Categoria(models.Model):
     nombre = models.CharField(max_length=100)
@@ -72,6 +76,7 @@ class Categoria(models.Model):
         if repetida.exists():
             raise ValidationError("Ya existe una categoría con ese nombre en este nivel.")
 
+
 class Franquicia(models.Model):
     nombre = models.CharField(max_length=100)
 
@@ -91,6 +96,7 @@ class Franquicia(models.Model):
 
 class TipoProducto(models.Model):
     nombre = models.CharField(max_length=100)
+
     class Submenu(models.TextChoices):
         FRANQUICIAS = "franquicias", "Franquicias"
         LINEAS = "lineas", "Líneas y marcas"
@@ -99,6 +105,7 @@ class TipoProducto(models.Model):
     submenu = models.CharField(
         max_length=20, choices=Submenu.choices, default=Submenu.FRANQUICIAS
     )
+
     class Meta:
         verbose_name = "tipo de producto"
         verbose_name_plural = "tipos de producto"
@@ -112,6 +119,7 @@ class TipoProducto(models.Model):
         for otra in TipoProducto.objects.exclude(pk=self.pk):
             if clave_normalizada(otra.nombre) == clave_normalizada(self.nombre):
                 raise ValidationError(f"Ya existe un tipo llamado «{otra.nombre}».")
+
 
 class Linea(models.Model):
     """Línea o formato del producto: Nendoroid, Pop Up Parade, 30 Aniversario…"""
@@ -148,6 +156,7 @@ class Linea(models.Model):
             if clave_normalizada(nombre) == clave:
                 raise ValidationError(f"Ya existe una línea llamada «{nombre}».")
 
+
 class Condicion(models.Model):
     """Estado del producto, definido para cada tipo (Nuevo/Usado, Gradeado/Raw/Sellado/Dañado…)."""
     tipo = models.ForeignKey(
@@ -174,6 +183,7 @@ class Condicion(models.Model):
             if clave_normalizada(otra.nombre) == clave_normalizada(self.nombre):
                 raise ValidationError(f"«{self.tipo}» ya tiene un estado llamado «{otra.nombre}».")
 
+
 class Producto(models.Model):
     categoria = models.ForeignKey(
         Categoria, null=True, blank=True, on_delete=models.PROTECT, related_name="productos"
@@ -194,6 +204,11 @@ class Producto(models.Model):
         max_length=120, blank=True,
         help_text="Para gradeadas: calificadora y nota (ej. PSA 10). Para usadas: estado (ej. ligero desgaste).",
     )
+    codigo_barras = models.CharField(
+        "Código de barras", max_length=50, unique=True, null=True, blank=True,
+        help_text="Escanéalo con el lector o escríbelo. Si lo dejas vacío se genera uno interno.",
+    )
+
     class Presentacion(models.TextChoices):
         CARTA = "carta", "Carta suelta"
         BOOSTER = "booster", "Sobre"
@@ -208,16 +223,28 @@ class Producto(models.Model):
     nombre = models.CharField(max_length=200)
     descripcion = models.TextField(blank=True)
     precio = models.DecimalField(max_digits=10, decimal_places=2)
-    precio_oferta = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,validators=[MinValueValidator(Decimal("0.01"))],)
+    precio_oferta = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
     oferta_hasta = models.DateField(null=True, blank=True)
     stock = models.PositiveIntegerField(default=0)
     imagen = models.ImageField(upload_to="productos/", blank=True)
     activo = models.BooleanField(default=True)
     creado = models.DateTimeField(auto_now_add=True)
 
-
     def __str__(self):
         return self.nombre
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        # Sin código de fábrica, se le asigna uno interno (SS + número del producto).
+        if not self.codigo_barras:
+            codigo = f"SS{self.pk:06d}"
+            if not Producto.objects.filter(codigo_barras=codigo).exists():
+                self.codigo_barras = codigo
+                super().save(update_fields=["codigo_barras"])
+
     @property
     def en_oferta(self):
         if self.precio_oferta is None or self.precio_oferta >= self.precio:
@@ -233,6 +260,8 @@ class Producto(models.Model):
         if not self.en_oferta or self.precio <= 0:
             return 0
         return int(round((1 - self.precio_oferta / self.precio) * 100))
+
+
 class ProductoImagen(models.Model):
     producto = models.ForeignKey(
         Producto, on_delete=models.CASCADE, related_name="imagenes"
@@ -244,7 +273,8 @@ class ProductoImagen(models.Model):
         verbose_name = "foto adicional"
         verbose_name_plural = "fotos adicionales"
         ordering = ["id"]
-        
+
+
 class Banner(models.Model):
     titulo = models.CharField(max_length=120, blank=True)
     subtitulo = models.CharField(max_length=200, blank=True)
@@ -264,6 +294,7 @@ class Banner(models.Model):
     def __str__(self):
         return self.titulo or f"Banner #{self.pk}"
 
+
 class Pedido(models.Model):
     class Canal(models.TextChoices):
         ONLINE = "online", "Online"
@@ -271,6 +302,7 @@ class Pedido(models.Model):
 
     canal = models.CharField(max_length=10, choices=Canal.choices, default=Canal.ONLINE)
     metodo_pago = models.CharField(max_length=20, blank=True)
+
     class Estado(models.TextChoices):
         PENDIENTE = "pendiente", "Pendiente de pago"
         PAGADO = "pagado", "Pagado, por enviar"
@@ -279,6 +311,7 @@ class Pedido(models.Model):
         ENTREGADO = "entregado", "Entregado"
         CANCELADO = "cancelado", "Cancelado"
         POR_VERIFICAR = "por_verificar", "Transferencia por verificar"
+
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.PROTECT, related_name="pedidos",
@@ -304,12 +337,12 @@ class Pedido(models.Model):
     monto_recibido = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     codigo = models.CharField(max_length=8, unique=True, null=True, blank=True, editable=False)
 
-
     class Meta:
         ordering = ["-creado"]
 
     def __str__(self):
         return f"Pedido #{self.pk} - {self.usuario or self.nombre}"
+
     def save(self, *args, **kwargs):
         if not self.codigo:
             codigo = generar_codigo_pedido()
@@ -349,11 +382,13 @@ class Pedido(models.Model):
     @property
     def puede_solicitar_cancelacion(self):
         return self.estado == self.Estado.PAGADO and not self.cancelacion_solicitada
+
     @property
     def cambio(self):
         if self.monto_recibido is None:
             return None
         return self.monto_recibido - self.total
+
 
 class PedidoItem(models.Model):
     pedido = models.ForeignKey(
@@ -372,6 +407,8 @@ class PedidoItem(models.Model):
     @property
     def subtotal(self):
         return self.precio * self.cantidad
+
+
 def registrar_venta_fisica(
     lineas, metodo_pago="", usuario=None, cliente="",
     monto_recibido=None, referencia="",
@@ -427,6 +464,8 @@ def registrar_venta_fisica(
         pedido.total = total
         pedido.save(update_fields=["total", "monto_recibido"])
     return pedido
+
+
 class Direccion(models.Model):
     usuario = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="direcciones"
@@ -465,6 +504,7 @@ class Direccion(models.Model):
         if self.principal:
             Direccion.objects.filter(usuario=self.usuario).exclude(pk=self.pk).update(principal=False)
 
+
 class Cotizacion(models.Model):
     nombre = models.CharField("Tu nombre", max_length=120)
     email = models.EmailField("Correo", blank=True)
@@ -484,3 +524,43 @@ class Cotizacion(models.Model):
 
     def __str__(self):
         return f"{self.producto} · {self.nombre}"
+
+
+class Noticia(models.Model):
+    titulo = models.CharField(max_length=150)
+    contenido = models.TextField(help_text="Descripción del evento o la noticia")
+    imagen = models.ImageField(upload_to="noticias/", blank=True)
+    fecha_evento = models.DateField(null=True, blank=True, help_text="Si es una convención, ¿cuándo es?")
+    lugar = models.CharField(max_length=150, blank=True)
+    enlace = models.URLField(blank=True, help_text="Link a la convención, boletos o redes")
+    publicada = models.BooleanField(default=True)
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-creada"]
+
+    def __str__(self):
+        return self.titulo
+
+
+class Nosotros(models.Model):
+    """Una sola fila con el texto de la página Nosotros."""
+    titulo = models.CharField(max_length=100, default="Nosotros")
+    texto = models.TextField(blank=True, help_text="Escribe como quieras; los saltos de línea se respetan")
+
+    @classmethod
+    def cargar(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def __str__(self):
+        return self.titulo
+
+
+class FotoNosotros(models.Model):
+    imagen = models.ImageField(upload_to="nosotros/")
+    pie = models.CharField(max_length=150, blank=True)
+    orden = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["orden", "id"]

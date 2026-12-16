@@ -107,15 +107,17 @@
 
     // Presentación solo para TCG
     var presentacion = document.getElementById("id_presentacion");
-    var bloquePresentacion = presentacion.closest(".mb-3");
+    if (presentacion) {
+        var bloquePresentacion = presentacion.closest(".mb-3");
 
-    function mostrarPresentacion() {
-        var esTcg = normalizar(tipo.value) === "tcg";
-        bloquePresentacion.hidden = !esTcg;
-        if (!esTcg) { presentacion.value = ""; }
+        function mostrarPresentacion() {
+            var esTcg = normalizar(tipo.value) === "tcg";
+            bloquePresentacion.hidden = !esTcg;
+            if (!esTcg) { presentacion.value = ""; }
+        }
+        tipo.addEventListener("input", mostrarPresentacion);
+        mostrarPresentacion();
     }
-    tipo.addEventListener("input", mostrarPresentacion);
-    mostrarPresentacion();
 
     // Sugerencias de línea según tipo y franquicia
     var franquicia = document.getElementById("id_franquicia_texto");
@@ -139,6 +141,16 @@
     tipo.addEventListener("input", filtrarLineas);
     franquicia.addEventListener("input", filtrarLineas);
     filtrarLineas();
+
+    // Código de barras: el Enter del lector no debe enviar el formulario,
+    // y al entrar al campo se selecciona todo para que el escaneo reemplace el código anterior.
+    var codigo = document.getElementById("id_codigo_barras");
+    if (codigo) {
+        codigo.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") { e.preventDefault(); }
+        });
+        codigo.addEventListener("focus", function () { codigo.select(); });
+    }
 })();
 </script>
 {% endblock %}

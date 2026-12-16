@@ -71,6 +71,7 @@
             </td>
             <td class="text-end text-nowrap">
                 <a href="{% url 'panel_producto_editar' producto.pk %}" class="btn btn-sm btn-outline-dark">Editar</a>
+                <a href="{% url 'panel_etiquetas' %}?producto={{ p.pk }}&copias={{ p.stock }}" class="btn btn-sm btn-outline-secondary">Etiquetas</a>
                 <form method="post" action="{% url 'panel_producto_activar' producto.pk %}" class="d-inline">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-secondary">

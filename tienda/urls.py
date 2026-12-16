@@ -54,4 +54,13 @@ urlpatterns = [
     path("cotizacion/", views.cotizacion, name="cotizacion"),
     path("administrar/cotizaciones/", views.panel_cotizaciones, name="panel_cotizaciones"),
     path("administrar/cotizaciones/<int:pk>/atendida/", views.panel_cotizacion_atendida, name="panel_cotizacion_atendida"),
+path("noticias/", views.noticias, name="noticias"),
+path("nosotros/", views.nosotros, name="nosotros"),
+path("administrar/noticias/", views.panel_noticias, name="panel_noticias"),
+path("administrar/noticias/nueva/", views.panel_noticia_form, name="panel_noticia_nueva"),
+path("administrar/noticias/<int:pk>/editar/", views.panel_noticia_form, name="panel_noticia_editar"),
+path("administrar/noticias/<int:pk>/eliminar/", views.panel_noticia_eliminar, name="panel_noticia_eliminar"),
+path("administrar/nosotros/", views.panel_nosotros, name="panel_nosotros"),
+path("administrar/nosotros/foto/<int:pk>/eliminar/", views.panel_nosotros_foto_eliminar, name="panel_nosotros_foto_eliminar"),
+path("administrar/etiquetas/", views.panel_etiquetas, name="panel_etiquetas"),
 ]

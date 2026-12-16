@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import (
-    Banner, Categoria, Franquicia, Pedido, PedidoItem, Producto, TipoProducto,Direccion
+    Banner, Categoria, Franquicia, Pedido, PedidoItem, Producto, TipoProducto,Direccion,Noticia
 )
 
 
@@ -95,3 +95,9 @@ class PedidoAdmin(admin.ModelAdmin):
     class DireccionAdmin(admin.ModelAdmin):
         list_display = ("usuario", "alias", "colonia", "codigo_postal", "ciudad", "principal")
         search_fields = ("usuario__username", "usuario__email", "codigo_postal")
+
+    @admin.register(Noticia)
+    class NoticiaAdmin(admin.ModelAdmin):
+        list_display = ("titulo", "fecha_evento", "lugar", "publicada")
+        list_filter = ("publicada",)
+        search_fields = ("titulo", "lugar")

@@ -11,6 +11,9 @@
     <li class="nav-item"><a class="nav-link {% if seccion == 'venta_fisica' %}active{% endif %}" href="{% url 'panel_venta_fisica' %}">Vender en tienda</a></li>
     <li class="nav-item"><a class="nav-link {% if seccion == 'ventas' %}active{% endif %}" href="{% url 'panel_ventas' %}">Corte y ventas</a></li>
      <li class="nav-item"><a class="nav-link {% if seccion == 'cotizaciones' %}active{% endif %}" href="{% url 'panel_cotizaciones' %}">Cotizaciones</a>
+    <li class="nav-item"><a class="nav-link" href="{% url 'panel_noticias' %}">Noticias</a>
+   <li class="nav-item"> <a class="nav-link" href="{% url 'panel_nosotros' %}">Nosotros</a>
+   <li class="nav-item"> <a class="nav-link" href="{% url 'panel_etiquetas' %}">Etiquetas</a>
 </ul>
 {% block panel %}{% endblock %}
 {% endblock %}

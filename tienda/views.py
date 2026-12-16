@@ -15,6 +15,9 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.contrib.admin.views.decorators import staff_member_required
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, ProtectedError, Q, Sum
@@ -28,11 +31,11 @@ from django.core.mail import EmailMessage
 
 from .forms import (
     BannerForm, CategoriaForm, CondicionForm, CondicionNombreForm, DireccionForm,
-    FranquiciaForm, LineaForm, PedidoForm, ProductoForm, TipoForm,CotizacionForm
+    FranquiciaForm, LineaForm, PedidoForm, ProductoForm, TipoForm,CotizacionForm,NoticiaForm,NosotrosForm,FotoNosotrosForm
 )
 from .models import (
     Banner, Categoria, Condicion, Direccion, Franquicia, Linea, Pedido,
-    PedidoItem, Producto, TipoProducto, registrar_venta_fisica,Cotizacion
+    PedidoItem, Producto, TipoProducto, registrar_venta_fisica,Cotizacion,Noticia,Nosotros,FotoNosotros
 )
 
 
@@ -648,6 +651,17 @@ def pagar_pedido(request, pk):
     pedido.mp_order_id = orden["id"]
     pedido.save(update_fields=["mp_order_id"])
     return redirect(orden["checkout_url"])
+def noticias(request):
+    todas = Noticia.objects.filter(publicada=True)
+    hoy = date.today()
+    proximos = todas.filter(fecha_evento__gte=hoy).order_by("fecha_evento")
+    otras = todas.exclude(pk__in=proximos.values("pk"))
+    return render(request, "tienda/noticias.html", {"proximos": proximos, "otras": otras})
+
+
+def nosotros(request):
+    return render(request, "tienda/nosotros.html")
+
 
 
 def pago_retorno(request):
@@ -691,6 +705,16 @@ def firma_webhook_valida(request, data_id):
     ).hexdigest()
     return hmac.compare_digest(calculada, v1)
 
+def noticias(request):
+    todas = Noticia.objects.filter(publicada=True)
+    hoy = date.today()
+    proximos = todas.filter(fecha_evento__gte=hoy).order_by("fecha_evento")
+    otras = todas.exclude(pk__in=proximos.values("pk"))
+    return render(request, "tienda/noticias.html", {"proximos": proximos, "otras": otras})
+
+
+def nosotros(request):
+    return render(request, "tienda/nosotros.html")
 
 @csrf_exempt
 def mp_webhook(request):
@@ -1084,6 +1108,7 @@ def panel_clasificacion(request):
         "franquicias": Franquicia.objects.annotate(total=Count("productos")),
         "tipos": TipoProducto.objects.annotate(total=Count("productos")).prefetch_related("condiciones"),
         "submenus": TipoProducto.Submenu.choices,
+        "lineas": Linea.objects.select_related("franquicia", "tipo").order_by("franquicia__nombre", "nombre"),
     })
 
 
@@ -1270,7 +1295,8 @@ def panel_venta_nueva(request):
         {
             "id": p.pk,
             "nombre": p.nombre,
-            "precio": str(p.precio),
+            "precio": str(p.precio_final),
+            "codigo": p.codigo_barras or "",
             "stock": p.stock,
             "detalle": " · ".join(
                 x for x in (str(p.tipo) if p.tipo else "", str(p.franquicia) if p.franquicia else "") if x
@@ -1283,7 +1309,6 @@ def panel_venta_nueva(request):
         "catalogo": catalogo,
         "previo": previo,
     })
-
 
 @solo_admin
 def panel_venta_ticket(request, pk):
@@ -1326,6 +1351,23 @@ def panel_ventas(request):
         "transferencia": por_metodo.get("transferencia", vacio),
         "total_dia": validas.aggregate(t=Sum("total"))["t"] or 0,
         "n_anuladas": ventas.filter(estado=Pedido.Estado.CANCELADO).count(),
+    })
+@solo_admin
+def panel_etiquetas(request):
+    productos = Producto.objects.filter(activo=True).order_by("nombre")
+    catalogo = [
+        {
+            "id": p.pk,
+            "nombre": p.nombre,
+            "precio": f"{p.precio_final:.2f}",
+            "codigo": p.codigo_barras or "",
+            "stock": p.stock,
+        }
+        for p in productos
+    ]
+    return render(request, "tienda/panel_etiquetas.html", {
+        "seccion": "productos",
+        "catalogo": catalogo,
     })
 
 
@@ -1413,3 +1455,73 @@ def panel_cotizacion_atendida(request, pk):
     c.atendida = not c.atendida
     c.save(update_fields=["atendida"])
     return redirect(f"{reverse('panel_cotizaciones')}?ver={request.POST.get('ver', 'nuevas')}")
+@staff_member_required
+def panel_noticias(request):
+    return render(request, "tienda/panel_noticias.html", {"noticias": Noticia.objects.all()})
+
+
+@staff_member_required
+def panel_noticia_form(request, pk=None):
+    noticia = get_object_or_404(Noticia, pk=pk) if pk else None
+    form = NoticiaForm(request.POST or None, request.FILES or None, instance=noticia)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Noticia guardada.")
+        return redirect("panel_noticias")
+    return render(request, "tienda/panel_noticia_form.html", {"form": form, "noticia": noticia})
+
+
+@staff_member_required
+@require_POST
+def panel_noticia_eliminar(request, pk):
+    get_object_or_404(Noticia, pk=pk).delete()
+    messages.success(request, "Noticia eliminada.")
+    return redirect("panel_noticias")
+def nosotros(request):
+    return render(request, "tienda/nosotros.html", {
+        "info": Nosotros.cargar(),
+        "fotos": FotoNosotros.objects.all(),
+    })
+
+
+@staff_member_required
+def panel_nosotros(request):
+    info = Nosotros.cargar()
+    form = NosotrosForm(instance=info)
+
+    if request.method == "POST":
+        accion = request.POST.get("accion")
+        if accion == "texto":
+            form = NosotrosForm(request.POST, instance=info)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Texto guardado.")
+                return redirect("panel_nosotros")
+        elif accion == "fotos":
+            subidas = 0
+            for archivo in request.FILES.getlist("imagenes"):
+                foto = FotoNosotrosForm({"pie": request.POST.get("pie", "")}, {"imagen": archivo})
+                if foto.is_valid():
+                    foto.save()
+                    subidas += 1
+                else:
+                    messages.error(request, f"{archivo.name}: no es una imagen válida.")
+            if subidas:
+                messages.success(request, f"{subidas} foto(s) agregadas.")
+            return redirect("panel_nosotros")
+
+    return render(request, "tienda/panel_nosotros.html", {
+        "form": form,
+        "fotos": FotoNosotros.objects.all(),
+    })
+
+
+@staff_member_required
+@require_POST
+def panel_nosotros_foto_eliminar(request, pk):
+    get_object_or_404(FotoNosotros, pk=pk).delete()
+    messages.success(request, "Foto eliminada.")
+    return redirect("panel_nosotros")
+
+
+

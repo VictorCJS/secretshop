@@ -6,7 +6,8 @@ from django.db import transaction
 
 from .models import (
     Banner, Categoria, Condicion, Direccion, Franquicia, Linea, Pedido,
-    Producto, ProductoImagen, TipoProducto, armar_direccion, clave_normalizada,Cotizacion
+    Producto, ProductoImagen, TipoProducto, armar_direccion, clave_normalizada,
+    Cotizacion, Noticia, Nosotros, FotoNosotros,
 )
 
 MAX_FOTOS_POR_VEZ = 8
@@ -220,27 +221,37 @@ class ProductoForm(forms.ModelForm):
     )
 
     field_order = [
-        "franquicia_texto", "tipo_texto", "linea_texto", "condicion",
+        "franquicia_texto", "tipo_texto", "linea_texto", "presentacion", "condicion",
         "detalle_condicion", "nombre", "descripcion", "precio", "precio_oferta",
-        "oferta_hasta", "stock", "imagen", "imagenes_extra", "activo",
+        "oferta_hasta", "stock", "codigo_barras", "imagen", "imagenes_extra", "activo",
     ]
 
     class Meta:
         model = Producto
         fields = [
-            "nombre", "descripcion", "precio", "precio_oferta", "oferta_hasta",
-            "stock", "imagen", "detalle_condicion", "activo",
+            "nombre", "descripcion", "presentacion", "precio", "precio_oferta",
+            "oferta_hasta", "stock", "codigo_barras", "imagen", "detalle_condicion",
+            "activo",
         ]
         labels = {
             "imagen": "Foto principal",
+            "presentacion": "Presentación (solo TCG)",
             "detalle_condicion": "Detalle del estado",
             "precio": "Precio normal",
             "precio_oferta": "Precio de oferta",
             "oferta_hasta": "La oferta termina el",
+            "codigo_barras": "Código de barras",
         }
         help_texts = {
             "precio_oferta": "Opcional. Debe ser menor al precio normal.",
             "oferta_hasta": "Opcional. Ese día todavía cuenta. Vacío = sin fecha de término.",
+            "codigo_barras": (
+                "Escanea el código de la caja con el lector. "
+                "Si lo dejas vacío, se genera uno interno."
+            ),
+        }
+        error_messages = {
+            "codigo_barras": {"unique": "Ya hay un producto con ese código de barras."},
         }
         widgets = {
             "descripcion": forms.Textarea(attrs={"rows": 4}),
@@ -248,6 +259,10 @@ class ProductoForm(forms.ModelForm):
                 "placeholder": "Opcional. Por ejemplo: PSA 10, sin caja, esquina marcada",
             }),
             "oferta_hasta": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "codigo_barras": forms.TextInput(attrs={
+                "autocomplete": "off",
+                "placeholder": "Escanea o escribe el código",
+            }),
         }
 
     def __init__(self, *args, **kwargs):
@@ -265,6 +280,11 @@ class ProductoForm(forms.ModelForm):
                 self.initial["linea_texto"] = self.instance.linea.nombre
             if self.instance.condicion_id:
                 self.initial["condicion"] = self.instance.condicion_id
+
+    def clean_codigo_barras(self):
+        # Vacío = None, para que varios productos puedan quedar sin código.
+        codigo = (self.cleaned_data.get("codigo_barras") or "").strip().upper()
+        return codigo or None
 
     def clean_imagen(self):
         imagen = self.cleaned_data.get("imagen")
@@ -322,12 +342,14 @@ class ProductoForm(forms.ModelForm):
                 "imagenes_extra",
                 f"Un producto puede tener hasta {MAX_FOTOS_ADICIONALES} fotos adicionales.",
             )
-            precio = datos.get("precio")
-            oferta = datos.get("precio_oferta")
-            if oferta is not None and precio is not None and oferta >= precio:
-                self.add_error("precio_oferta", "El precio de oferta debe ser menor al precio normal.")
-            if oferta is None and datos.get("oferta_hasta"):
-                self.add_error("oferta_hasta", "Para usar una fecha, escribe primero el precio de oferta.")
+
+        # Ofertas (antes estaba dentro del if de las fotos y casi nunca se ejecutaba)
+        precio = datos.get("precio")
+        oferta = datos.get("precio_oferta")
+        if oferta is not None and precio is not None and oferta >= precio:
+            self.add_error("precio_oferta", "El precio de oferta debe ser menor al precio normal.")
+        if oferta is None and datos.get("oferta_hasta"):
+            self.add_error("oferta_hasta", "Para usar una fecha, escribe primero el precio de oferta.")
         return datos
 
     def save(self, commit=True):
@@ -353,6 +375,8 @@ class ProductoForm(forms.ModelForm):
                 for archivo in self.cleaned_data.get("imagenes_extra") or []:
                     ProductoImagen.objects.create(producto=producto, imagen=archivo)
         return producto
+
+
 class _EtiquetaForm(forms.ModelForm):
     placeholder = ""
 
@@ -441,6 +465,8 @@ class BannerForm(forms.ModelForm):
         if imagen and hasattr(imagen, "content_type") and imagen.size > 5 * 1024 * 1024:
             raise forms.ValidationError("La imagen no debe pasar de 5 MB.")
         return imagen
+
+
 class CotizacionForm(forms.ModelForm):
     # Campo trampa contra spam: las personas no lo ven, los robots sí lo llenan.
     sitio_web = forms.CharField(required=False, label="")
@@ -468,3 +494,37 @@ class CotizacionForm(forms.ModelForm):
         if not datos.get("email") and not datos.get("telefono"):
             raise ValidationError("Déjanos un correo o un teléfono para responderte.")
         return datos
+
+
+class NoticiaForm(forms.ModelForm):
+    class Meta:
+        model = Noticia
+        fields = ["titulo", "contenido", "imagen", "fecha_evento", "lugar", "enlace", "publicada"]
+        widgets = {
+            "fecha_evento": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "contenido": forms.Textarea(attrs={"rows": 5}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for nombre, campo in self.fields.items():
+            if nombre == "publicada":
+                campo.widget.attrs["class"] = "form-check-input"
+            else:
+                campo.widget.attrs["class"] = "form-control"
+
+
+class NosotrosForm(forms.ModelForm):
+    class Meta:
+        model = Nosotros
+        fields = ["titulo", "texto"]
+        widgets = {
+            "titulo": forms.TextInput(attrs={"class": "form-control"}),
+            "texto": forms.Textarea(attrs={"class": "form-control", "rows": 10}),
+        }
+
+
+class FotoNosotrosForm(forms.ModelForm):
+    class Meta:
+        model = FotoNosotros
+        fields = ["imagen", "pie"]
