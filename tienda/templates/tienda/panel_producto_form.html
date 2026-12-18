@@ -153,4 +153,13 @@
     }
 })();
 </script>
+<script>
+(function () {
+    const c = new URLSearchParams(location.search).get("codigo");
+    const campo = document.getElementById("id_codigo_barras");
+    if (c && campo && !campo.value) {
+        campo.value = c.toUpperCase();
+    }
+})();
+</script>
 {% endblock %}

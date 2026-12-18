@@ -63,9 +63,17 @@
                 <span>${{ item.subtotal }}</span>
             </li>
             {% endfor %}
+            {% if promo %}
+            <li class="list-group-item d-flex justify-content-between">
+                <span>Subtotal</span><span>${{ total }}</span>
+            </li>
+            <li class="list-group-item d-flex justify-content-between text-success">
+                <span>Descuento ({{ promo.codigo }})</span><span>−${{ descuento }}</span>
+            </li>
+            {% endif %}
             <li class="list-group-item d-flex justify-content-between fw-bold">
                 <span>Total</span>
-                <span>${{ total }}</span>
+                <span>${{ total_final }}</span>
             </li>
         </ul>
     </div>

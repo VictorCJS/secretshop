@@ -1,13 +1,15 @@
 import re
 
 from django import forms
+from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from .models import (
     Banner, Categoria, Condicion, Direccion, Franquicia, Linea, Pedido,
     Producto, ProductoImagen, TipoProducto, armar_direccion, clave_normalizada,
-    Cotizacion, Noticia, Nosotros, FotoNosotros,
+    Cotizacion, Noticia, Nosotros, FotoNosotros,CodigoPromo
 )
 
 MAX_FOTOS_POR_VEZ = 8
@@ -528,3 +530,42 @@ class FotoNosotrosForm(forms.ModelForm):
     class Meta:
         model = FotoNosotros
         fields = ["imagen", "pie"]
+
+class RegistroForm(UserCreationForm):
+    email = forms.EmailField(
+        label="Correo electrónico",
+        required=True,
+        help_text="Lo usaremos para avisarte sobre tus pedidos.",
+    )
+
+    class Meta(UserCreationForm.Meta):
+        model = get_user_model()
+        fields = ("username", "email")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _estilizar(self.fields)
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if get_user_model().objects.filter(email__iexact=email).exists():
+            raise ValidationError("Ya existe una cuenta con ese correo.")
+        return email
+
+class CodigoPromoForm(forms.ModelForm):
+        class Meta:
+            model = CodigoPromo
+            fields = ["codigo", "tipo", "valor", "minimo_compra", "usos_maximos", "inicia", "vence", "activo"]
+            widgets = {
+                "inicia": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+                "vence": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+            }
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            for f in ("inicia", "vence"):
+                self.fields[f].input_formats = ["%Y-%m-%dT%H:%M"]
+            _estilizar(self.fields)
+
+        def clean_codigo(self):
+            return self.cleaned_data["codigo"].strip().upper().replace(" ", "")

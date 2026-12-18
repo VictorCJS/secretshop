@@ -36,7 +36,13 @@
             <a href="{% url 'panel_productos' %}" class="btn btn-link text-secondary">Limpiar</a>
         {% endif %}
     </form>
-    <a href="{% url 'panel_producto_nuevo' %}" class="btn btn-dark">+ Agregar producto</a>
+
+    <div class="d-flex gap-2">
+        <a href="{% url 'panel_entrada_stock' %}" class="btn btn-success">
+            <i class="bi bi-box-arrow-in-down"></i> Agregar stock
+        </a>
+        <a href="{% url 'panel_producto_nuevo' %}" class="btn btn-dark">+ Agregar producto</a>
+    </div>
 </div>
 
 {% if busqueda or tipo_sel or franquicia_sel or linea_sel %}
@@ -64,14 +70,21 @@
                     {% if producto.precio_oferta %}<span class="badge bg-secondary" title="La oferta ya venció">oferta inactiva</span>{% endif %}
                 {% endif %}
             </td>
-            <td>{{ producto.stock }}</td>
+            <td>
+                {% if producto.stock <= 1 %}
+                    <span class="badge bg-danger">{{ producto.stock }}</span>
+                {% else %}
+                    {{ producto.stock }}
+                {% endif %}
+            </td>
             <td>
                 {% if producto.activo %}<span class="badge bg-success">Visible</span>
                 {% else %}<span class="badge bg-secondary">Oculto</span>{% endif %}
             </td>
             <td class="text-end text-nowrap">
+                <a href="{% url 'panel_entrada_stock' %}?producto={{ producto.pk }}" class="btn btn-sm btn-outline-success" title="Sumar piezas a este producto">+ Stock</a>
                 <a href="{% url 'panel_producto_editar' producto.pk %}" class="btn btn-sm btn-outline-dark">Editar</a>
-                <a href="{% url 'panel_etiquetas' %}?producto={{ p.pk }}&copias={{ p.stock }}" class="btn btn-sm btn-outline-secondary">Etiquetas</a>
+                <a href="{% url 'panel_etiquetas' %}?producto={{ producto.pk }}&copias={{ producto.stock }}" class="btn btn-sm btn-outline-secondary">Etiquetas</a>
                 <form method="post" action="{% url 'panel_producto_activar' producto.pk %}" class="d-inline">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-secondary">

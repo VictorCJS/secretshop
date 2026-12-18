@@ -8,12 +8,13 @@ from decimal import Decimal, InvalidOperation
 from functools import wraps
 from urllib import error as urlerror, request as urlrequest
 from urllib.parse import urlencode
-
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.db.models import F
 from django.contrib.auth.forms import UserCreationForm
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.admin.views.decorators import staff_member_required
 from django.shortcuts import get_object_or_404, redirect, render
@@ -31,17 +32,107 @@ from django.core.mail import EmailMessage
 
 from .forms import (
     BannerForm, CategoriaForm, CondicionForm, CondicionNombreForm, DireccionForm,
-    FranquiciaForm, LineaForm, PedidoForm, ProductoForm, TipoForm,CotizacionForm,NoticiaForm,NosotrosForm,FotoNosotrosForm
+    FranquiciaForm, LineaForm, PedidoForm, ProductoForm, TipoForm,CotizacionForm,NoticiaForm,NosotrosForm,FotoNosotrosForm,RegistroForm,CodigoPromoForm
 )
 from .models import (
     Banner, Categoria, Condicion, Direccion, Franquicia, Linea, Pedido,
-    PedidoItem, Producto, TipoProducto, registrar_venta_fisica,Cotizacion,Noticia,Nosotros,FotoNosotros
+    PedidoItem, Producto, TipoProducto, registrar_venta_fisica,Cotizacion,Noticia,Nosotros,FotoNosotros,ProductoVisto,CodigoPromo,comision_mercadopago
 )
 
 
 # ======================================================================
 # Catálogo
 # ======================================================================
+MAX_VISTOS = 10
+
+
+def registrar_vista(request, producto):
+    """Guarda que esta persona abrió este producto (con cuenta: en la base; sin cuenta: en la sesión)."""
+    if request.user.is_authenticated:
+        ProductoVisto.objects.update_or_create(
+            usuario=request.user, producto=producto,
+            defaults={"visto": timezone.now()},
+        )
+        sobrantes = list(
+            ProductoVisto.objects.filter(usuario=request.user)
+            .values_list("pk", flat=True)[MAX_VISTOS:]
+        )
+        if sobrantes:
+            ProductoVisto.objects.filter(pk__in=sobrantes).delete()
+    else:
+        vistos = [i for i in request.session.get("vistos", []) if i != producto.pk]
+        vistos.insert(0, producto.pk)
+        request.session["vistos"] = vistos[:MAX_VISTOS]
+
+
+def ultimas_vistas(request):
+    """Los últimos productos vistos, del más reciente al más antiguo."""
+    if request.user.is_authenticated:
+        ids = list(request.user.vistos.values_list("producto_id", flat=True)[:MAX_VISTOS])
+    else:
+        ids = request.session.get("vistos", [])[:MAX_VISTOS]
+    productos = {
+        p.pk: p
+        for p in Producto.objects.filter(pk__in=ids, activo=True)
+        .select_related("franquicia", "tipo", "linea")
+    }
+    return [productos[i] for i in ids if i in productos]
+
+
+def sugerencias(vistos, limite=8):
+    """Productos parecidos a los vistos: cuenta más la franquicia, luego la línea y después el tipo."""
+    if not vistos:
+        return []
+    franquicias = {p.franquicia_id for p in vistos if p.franquicia_id}
+    lineas = {p.linea_id for p in vistos if p.linea_id}
+    tipos = {p.tipo_id for p in vistos if p.tipo_id}
+
+    candidatos = (
+        Producto.objects.filter(activo=True, stock__gt=0)
+        .exclude(pk__in=[p.pk for p in vistos])
+        .filter(
+            Q(franquicia_id__in=franquicias)
+            | Q(linea_id__in=lineas)
+            | Q(tipo_id__in=tipos)
+        )
+        .select_related("franquicia", "tipo", "linea")
+        .order_by("-creado")[:100]
+    )
+
+    def puntos(p):
+        return (
+            (3 if p.franquicia_id in franquicias else 0)
+            + (2 if p.linea_id in lineas else 0)
+            + (1 if p.tipo_id in tipos else 0)
+        )
+
+    return sorted(candidatos, key=puntos, reverse=True)[:limite]
+def _volver_seguro(request):
+    """Regresa a la página de donde vino la persona, solo si es de este mismo sitio."""
+    destino = request.POST.get("volver", "")
+    if destino and url_has_allowed_host_and_scheme(
+        destino, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(destino)
+    return redirect("lista_productos")
+
+
+@require_POST
+def quitar_vista(request, pk):
+    if request.user.is_authenticated:
+        ProductoVisto.objects.filter(usuario=request.user, producto_id=pk).delete()
+    else:
+        request.session["vistos"] = [i for i in request.session.get("vistos", []) if i != pk]
+    return _volver_seguro(request)
+
+
+@require_POST
+def borrar_historial(request):
+    if request.user.is_authenticated:
+        ProductoVisto.objects.filter(usuario=request.user).delete()
+    else:
+        request.session["vistos"] = []
+    return _volver_seguro(request)
 
 def lista_productos(request):
     activos = Producto.objects.filter(activo=True)
@@ -157,6 +248,11 @@ def lista_productos(request):
     productos_pagina = list(pagina)
     for p in productos_pagina:
         p.es_nuevo = p.creado >= limite_nuevo
+    vistos = []
+    sugeridos = []
+    if es_inicio:
+        vistos = ultimas_vistas(request)
+        sugeridos = sugerencias(vistos)
 
     return render(request, "tienda/lista.html", {
         "productos": productos_pagina,
@@ -168,6 +264,8 @@ def lista_productos(request):
         "nuevos": nuevos,
         "busqueda": busqueda,
         "titulo_lista": titulo_lista,
+        "vistos": vistos,
+        "sugeridos": sugeridos,
     })
 
 
@@ -181,20 +279,27 @@ def detalle_producto(request, pk):
     if producto.imagen:
         fotos.append(producto.imagen)
     fotos.extend(extra.imagen for extra in producto.imagenes.all())
-    return render(request, "tienda/detalle.html", {"producto": producto, "fotos": fotos})
+
+    registrar_vista(request, producto)
+    vistos = ultimas_vistas(request)
+    return render(request, "tienda/detalle.html", {
+        "producto": producto,
+        "fotos": fotos,
+        "vistos": vistos,
+        "sugeridos": sugerencias(vistos, limite=4),
+    })
 
 
 def registro(request):
     if request.method == "POST":
-        form = UserCreationForm(request.POST)
+        form = RegistroForm(request.POST)
         if form.is_valid():
             usuario = form.save()
             login(request, usuario)
             return redirect("lista_productos")
     else:
-        form = UserCreationForm()
+        form = RegistroForm()
     return render(request, "registration/registro.html", {"form": form})
-
 
 # ======================================================================
 # Carrito y checkout
@@ -217,6 +322,43 @@ def obtener_items_carrito(carrito):
             "subtotal": subtotal,
         })
     return items, total
+
+def promo_del_carrito(request, subtotal):
+        """Devuelve (promo, descuento). Si el código ya no sirve, lo quita de la sesión."""
+        codigo = request.session.get("promo")
+        if not codigo:
+            return None, Decimal("0")
+        promo = CodigoPromo.objects.filter(codigo=codigo).first()
+        if promo is None:
+            request.session.pop("promo", None)
+            return None, Decimal("0")
+        ok, motivo = promo.validar(Decimal(subtotal))
+        if not ok:
+            request.session.pop("promo", None)
+            messages.warning(request, motivo)
+            return None, Decimal("0")
+        return promo, promo.calcular(subtotal)
+
+@require_POST
+def aplicar_promo(request):
+        codigo = request.POST.get("codigo", "").strip().upper().replace(" ", "")
+        items, total = obtener_items_carrito(request.session.get("carrito", {}))
+        promo = CodigoPromo.objects.filter(codigo=codigo).first()
+        if not promo:
+            messages.error(request, "Ese código no existe.")
+        else:
+            ok, motivo = promo.validar(Decimal(total))
+            if ok:
+                request.session["promo"] = promo.codigo
+                messages.success(request, f"Código {promo.codigo} aplicado.")
+            else:
+                messages.error(request, motivo)
+        return redirect("ver_carrito")
+
+@require_POST
+def quitar_promo(request):
+        request.session.pop("promo", None)
+        return redirect("ver_carrito")
 
 
 def pedido_del_cliente(request, pk):
@@ -258,7 +400,12 @@ def quitar_del_carrito(request, pk):
 def ver_carrito(request):
     carrito = request.session.get("carrito", {})
     items, total = obtener_items_carrito(carrito)
-    return render(request, "tienda/carrito.html", {"items": items, "total": total})
+    promo, descuento = promo_del_carrito(request, total)
+    return render(request, "tienda/carrito.html", {
+        "items": items, "total": total,
+        "promo": promo, "descuento": descuento,
+        "total_final": total - descuento,
+    })
 
 
 def _datos_iniciales(usuario, direcciones):
@@ -283,6 +430,7 @@ def checkout(request):
     items, total = obtener_items_carrito(carrito)
     if not items:
         return redirect("ver_carrito")
+    promo_vista, descuento_vista = promo_del_carrito(request, total)
 
     autenticado = request.user.is_authenticated
     direcciones = list(request.user.direcciones.all()) if autenticado else []
@@ -312,10 +460,27 @@ def checkout(request):
                         return redirect("ver_carrito")
                     total_real += producto.precio_final * item["cantidad"]
 
+                promo = None
+                descuento = Decimal("0")
+                codigo_sesion = request.session.get("promo")
+                if codigo_sesion:
+                    promo = CodigoPromo.objects.select_for_update().filter(codigo=codigo_sesion).first()
+                    if promo:
+                        ok, motivo = promo.validar(Decimal(total_real))
+                        if not ok:
+                            request.session.pop("promo", None)
+                            messages.error(request, motivo)
+                            return redirect("ver_carrito")
+                        descuento = promo.calcular(total_real)
+
                 pedido = form.save(commit=False)
                 pedido.usuario = request.user if autenticado else None
-                pedido.total = total_real
+                pedido.total = Decimal(total_real) - descuento
+                pedido.descuento = descuento
+                pedido.codigo_promo = promo.codigo if (promo and descuento > 0) else ""
                 pedido.save()
+                if promo and descuento > 0:
+                    CodigoPromo.objects.filter(pk=promo.pk).update(usos=F("usos") + 1)
 
                 for item in items:
                     producto = productos_por_id[item["producto"].pk]
@@ -346,6 +511,7 @@ def checkout(request):
                     )
 
             request.session["carrito"] = {}
+            request.session.pop("promo", None)
             if not autenticado:
                 # Sin cuenta, el navegador recuerda qué pedidos creó.
                 ids = request.session.get("pedidos_invitado", [])
@@ -359,6 +525,9 @@ def checkout(request):
         "form": form,
         "items": items,
         "total": total,
+        "promo": promo_vista,
+        "descuento": descuento_vista,
+        "total_final": total - descuento_vista,
         "direcciones": direcciones,
         "direcciones_json": [
             {
@@ -587,9 +756,9 @@ def sincronizar_pago(order_id):
         return None
 
     pagada = (
-        orden.get("status") == "processed"
-        and orden.get("status_detail") == "accredited"
-        and Decimal(str(orden.get("total_paid_amount") or "0")) >= pedido.total
+            orden.get("status") == "processed"
+            and orden.get("status_detail") == "accredited"
+            and Decimal(str(orden.get("total_paid_amount") or "0")) >= pedido.base_cobro + pedido.comision
     )
     if pagada and pedido.estado in ("pendiente", "por_verificar"):
         pedido.estado = "pagado"
@@ -614,7 +783,30 @@ def pagar_pedido(request, pk):
             return redirect(orden["checkout_url"])
 
     items = list(pedido.items.all())
-    total = sum((i.precio * i.cantidad for i in items), Decimal("0"))
+    comision = comision_mercadopago(pedido.base_cobro)
+    if pedido.comision != comision:
+        pedido.comision = comision
+        pedido.save(update_fields=["comision"])
+    total = pedido.base_cobro + comision
+
+    if pedido.descuento > 0 or pedido.base_cobro != pedido.total:
+        # Descuento o anticipo: un solo concepto con el monto ya calculado.
+        items_mp = [{
+            "title": f"Pedido #{pedido.pk}" + (f" (código {pedido.codigo_promo})" if pedido.codigo_promo else ""),
+            "unit_price": f"{pedido.base_cobro:.2f}",
+            "quantity": 1,
+        }]
+    else:
+        items_mp = [
+            {"title": i.nombre, "unit_price": f"{i.precio:.2f}", "quantity": i.cantidad}
+            for i in items
+        ]
+    if comision > 0:
+        items_mp.append({
+            "title": "Comisión por pago en línea",
+            "unit_price": f"{comision:.2f}",
+            "quantity": 1,
+        })
     retorno = f"{settings.SITE_URL}{reverse('pago_retorno')}"
 
     config_online = {
@@ -630,14 +822,7 @@ def pagar_pedido(request, pk):
         "processing_mode": "manual",
         "total_amount": f"{total:.2f}",
         "external_reference": str(pedido.pk),
-        "items": [
-            {
-                "title": i.nombre,
-                "unit_price": f"{i.precio:.2f}",
-                "quantity": i.cantidad,
-            }
-            for i in items
-        ],
+        "items": items_mp,
         "config": {"online": config_online},
     }
     if settings.MP_PAYER_EMAIL:
@@ -1227,6 +1412,44 @@ def panel_venta_fisica(request):
         "seccion": "venta_fisica",
         "productos": productos,
     })
+@solo_admin
+def panel_entrada_stock(request):
+    if request.method == "POST":
+        ids = request.POST.getlist("producto_id")
+        cants = request.POST.getlist("cantidad")
+        piezas = 0
+        productos = 0
+        with transaction.atomic():
+            for pid, c in zip(ids, cants):
+                try:
+                    c = int(c)
+                    pid = int(pid)
+                except (TypeError, ValueError):
+                    continue
+                if c <= 0:
+                    continue
+                if Producto.objects.filter(pk=pid).update(stock=F("stock") + c):
+                    piezas += c
+                    productos += 1
+        if productos:
+            messages.success(request, f"Entrada guardada: {piezas} pieza(s) en {productos} producto(s).")
+        else:
+            messages.warning(request, "No se agregó nada.")
+        return redirect("panel_entrada_stock")
+
+    catalogo = [
+        {
+            "id": p.pk,
+            "nombre": p.nombre,
+            "codigo": (p.codigo_barras or "").upper(),
+            "stock": p.stock,
+        }
+        for p in Producto.objects.all().order_by("nombre")
+    ]
+    return render(request, "tienda/panel_entrada_stock.html", {
+        "catalogo": catalogo,
+        "seccion": "stock",
+    })
 
 
 @solo_admin
@@ -1522,6 +1745,42 @@ def panel_nosotros_foto_eliminar(request, pk):
     get_object_or_404(FotoNosotros, pk=pk).delete()
     messages.success(request, "Foto eliminada.")
     return redirect("panel_nosotros")
+@solo_admin
+def panel_promos(request):
+    return render(request, "tienda/panel_promos.html", {
+        "promos": CodigoPromo.objects.all(),
+        "seccion": "promos",
+    })
+
+
+@solo_admin
+def panel_promo_form(request, pk=None):
+    promo = get_object_or_404(CodigoPromo, pk=pk) if pk else None
+    form = CodigoPromoForm(request.POST or None, instance=promo)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Código guardado.")
+        return redirect("panel_promos")
+    return render(request, "tienda/panel_promo_form.html", {
+        "form": form, "promo": promo, "seccion": "promos",
+    })
+
+
+@solo_admin
+@require_POST
+def panel_promo_activar(request, pk):
+    promo = get_object_or_404(CodigoPromo, pk=pk)
+    promo.activo = not promo.activo
+    promo.save(update_fields=["activo"])
+    return redirect("panel_promos")
+
+
+@solo_admin
+@require_POST
+def panel_promo_borrar(request, pk):
+    get_object_or_404(CodigoPromo, pk=pk).delete()
+    messages.success(request, "Código eliminado.")
+    return redirect("panel_promos")
 
 
 

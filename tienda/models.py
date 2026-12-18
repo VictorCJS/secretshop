@@ -4,7 +4,7 @@ from django.core.validators import MinValueValidator
 from django.utils import timezone
 from django.db import models, transaction
 from django.db.models import F
-from decimal import Decimal
+from decimal import Decimal,ROUND_UP
 import unicodedata
 import secrets
 
@@ -294,6 +294,19 @@ class Banner(models.Model):
     def __str__(self):
         return self.titulo or f"Banner #{self.pk}"
 
+def comision_mercadopago(monto):
+    """Cargo que se suma al monto para que, tras la comisión de Mercado Pago, te llegue el monto completo."""
+    pct = Decimal(str(getattr(settings, "MP_COMISION_PCT", 0)))
+    fija = Decimal(str(getattr(settings, "MP_COMISION_FIJA", 0)))
+    iva = Decimal(str(getattr(settings, "MP_COMISION_IVA", 0)))
+    monto = Decimal(monto)
+    if monto <= 0 or (pct <= 0 and fija <= 0):
+        return Decimal("0.00")
+    factor = 1 + iva
+    p = pct / 100 * factor
+    f = fija * factor
+    a_cobrar = (monto + f) / (1 - p)
+    return (a_cobrar - monto).quantize(Decimal("0.01"), rounding=ROUND_UP)
 
 class Pedido(models.Model):
     class Canal(models.TextChoices):
@@ -336,6 +349,9 @@ class Pedido(models.Model):
     referencia_pago = models.CharField(max_length=100, blank=True)
     monto_recibido = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     codigo = models.CharField(max_length=8, unique=True, null=True, blank=True, editable=False)
+    codigo_promo = models.CharField(max_length=30, blank=True)
+    descuento = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    comision = models.DecimalField(max_digits=10, decimal_places=2, default=0)
 
     class Meta:
         ordering = ["-creado"]
@@ -364,7 +380,12 @@ class Pedido(models.Model):
                 if item.producto_id:
                     Producto.objects.filter(pk=item.producto_id).update(
                         stock=F("stock") + item.cantidad
+
                     )
+                    if self.codigo_promo:
+                        CodigoPromo.objects.filter(codigo=self.codigo_promo, usos__gt=0).update(
+                            usos=F("usos") - 1
+                        )
             self.estado = self.Estado.CANCELADO
             self.save(update_fields=["estado"])
         return True
@@ -388,7 +409,18 @@ class Pedido(models.Model):
         if self.monto_recibido is None:
             return None
         return self.monto_recibido - self.total
+    @property
+    def base_cobro(self):
+        """Lo que se cobra ahora: el anticipo si es preventa, o el total."""
+        return getattr(self, "monto_a_cobrar", self.total)
 
+    @property
+    def comision_mp(self):
+        return comision_mercadopago(self.base_cobro)
+
+    @property
+    def total_mp(self):
+        return self.base_cobro + self.comision_mp
 
 class PedidoItem(models.Model):
     pedido = models.ForeignKey(
@@ -564,3 +596,80 @@ class FotoNosotros(models.Model):
 
     class Meta:
         ordering = ["orden", "id"]
+
+class ProductoVisto(models.Model):
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="vistos"
+    )
+    producto = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="+")
+    visto = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-visto"]
+        constraints = [
+            models.UniqueConstraint(fields=["usuario", "producto"], name="visto_unico_por_usuario"),
+        ]
+
+class CodigoPromo(models.Model):
+    class Tipo(models.TextChoices):
+        PORCENTAJE = "pct", "Porcentaje (%)"
+        MONTO = "monto", "Monto fijo ($)"
+
+    codigo = models.CharField("Código", max_length=30, unique=True)
+    tipo = models.CharField("Tipo de descuento", max_length=10, choices=Tipo.choices, default=Tipo.PORCENTAJE)
+    valor = models.DecimalField("Valor", max_digits=10, decimal_places=2, help_text="Si es porcentaje: 10 = 10%. Si es monto: pesos.")
+    minimo_compra = models.DecimalField("Compra mínima ($)", max_digits=10, decimal_places=2, default=0)
+    usos_maximos = models.PositiveIntegerField("Usos máximos", null=True, blank=True, help_text="Vacío = sin límite.")
+    usos = models.PositiveIntegerField("Veces usado", default=0, editable=False)
+    inicia = models.DateTimeField("Empieza", null=True, blank=True)
+    vence = models.DateTimeField("Vence", null=True, blank=True)
+    activo = models.BooleanField("Activo", default=True)
+    creado = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ["-creado"]
+
+    def __str__(self):
+        return self.codigo
+
+    def save(self, *args, **kwargs):
+        self.codigo = (self.codigo or "").strip().upper()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        if self.valor is None:
+            return
+        if self.valor <= 0:
+            raise ValidationError({"valor": "Debe ser mayor a 0."})
+        if self.tipo == self.Tipo.PORCENTAJE and self.valor > 100:
+            raise ValidationError({"valor": "Un porcentaje no puede pasar de 100."})
+        if self.inicia and self.vence and self.vence <= self.inicia:
+            raise ValidationError({"vence": "Debe ser posterior a la fecha de inicio."})
+
+    @property
+    def etiqueta_valor(self):
+        return f"{self.valor.normalize():f}%" if self.tipo == self.Tipo.PORCENTAJE else f"${self.valor:.2f}"
+
+    def validar(self, subtotal):
+        """Devuelve (ok, mensaje)."""
+        ahora = timezone.now()
+        if not self.activo:
+            return False, "Este código no está activo."
+        if self.inicia and ahora < self.inicia:
+            return False, "Este código todavía no está vigente."
+        if self.vence and ahora > self.vence:
+            return False, "Este código ya venció."
+        if self.usos_maximos is not None and self.usos >= self.usos_maximos:
+            return False, "Este código ya alcanzó su límite de usos."
+        if subtotal < self.minimo_compra:
+            return False, f"Compra mínima de ${self.minimo_compra:.2f} para usar este código."
+        return True, ""
+
+    def calcular(self, subtotal):
+        """Descuento en pesos, nunca mayor al subtotal."""
+        subtotal = Decimal(subtotal)
+        if self.tipo == self.Tipo.PORCENTAJE:
+            d = (subtotal * self.valor / Decimal("100")).quantize(Decimal("0.01"))
+        else:
+            d = self.valor
+        return min(d, subtotal)

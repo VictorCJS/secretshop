@@ -12,17 +12,30 @@
 <div class="alert alert-info">
     <h4 class="alert-heading">Transferencia en revisión</h4>
     <p>Recibimos tu aviso (clave de rastreo: <strong>{{ pedido.referencia_pago }}</strong>). Confirmaremos tu pago en cuanto veamos el depósito.</p>
-    <a href="{% url 'pagar_pedido' pedido.pk %}" class="btn btn-sm btn-outline-success">Prefiero pagar con Mercado Pago</a>
+    <a href="{% url 'pagar_pedido' pedido.pk %}" class="btn btn-sm btn-outline-success">
+        Prefiero pagar con Mercado Pago{% if pedido.comision_mp %} · ${{ pedido.total_mp }}{% endif %}
+    </a>
+    {% if pedido.comision_mp %}
+    <p class="small text-muted mt-2 mb-0">Con Mercado Pago se suma ${{ pedido.comision_mp }} de comisión por pago en línea.</p>
+    {% endif %}
 </div>
 {% elif pedido.estado == "pendiente" %}
 <div class="alert alert-warning">
     <h4 class="alert-heading">¡Pedido registrado! Elige cómo pagar</h4>
     <p>Tu pedido queda apartado mientras completas el pago.</p>
-    <a href="{% url 'pagar_pedido' pedido.pk %}" class="btn btn-success">Pagar con Mercado Pago</a>
+    <a href="{% url 'pagar_pedido' pedido.pk %}" class="btn btn-success">
+        Pagar con Mercado Pago{% if pedido.comision_mp %} · ${{ pedido.total_mp }}{% endif %}
+    </a>
     {% if transferencia.clabe %}
     <button type="button" class="btn btn-dark" data-bs-toggle="modal" data-bs-target="#modalTransferencia">
-        Pagar por transferencia
+        Pagar por transferencia · ${{ pedido.total }}
     </button>
+    {% endif %}
+    {% if pedido.comision_mp %}
+    <p class="small text-muted mt-2 mb-0">
+        Con Mercado Pago se suma ${{ pedido.comision_mp }} de comisión por pago en línea.
+        {% if transferencia.clabe %}Por transferencia pagas solo <strong>${{ pedido.total }}</strong>, sin comisión.{% endif %}
+    </p>
     {% endif %}
 </div>
 {% endif %}
@@ -59,10 +72,29 @@
         <span>${{ item.subtotal }}</span>
     </li>
     {% endfor %}
+
+    {% if pedido.descuento %}
+    <li class="list-group-item d-flex justify-content-between text-success">
+        <span>Descuento{% if pedido.codigo_promo %} ({{ pedido.codigo_promo }}){% endif %}</span>
+        <span>−${{ pedido.descuento }}</span>
+    </li>
+    {% endif %}
+
     <li class="list-group-item d-flex justify-content-between fw-bold">
         <span>Total</span>
         <span>${{ pedido.total }}</span>
     </li>
+
+    {% if pedido.pago_id and pedido.comision %}
+    <li class="list-group-item d-flex justify-content-between">
+        <span>Comisión por pago en línea</span>
+        <span>${{ pedido.comision }}</span>
+    </li>
+    <li class="list-group-item d-flex justify-content-between fw-bold">
+        <span>Total pagado</span>
+        <span>${{ pedido.total_mp }}</span>
+    </li>
+    {% endif %}
 </ul>
 
 {% if pedido.direccion %}

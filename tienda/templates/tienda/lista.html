@@ -67,17 +67,17 @@
     .menu-categorias .item-menu:focus-within > .flyout,
     .menu-categorias .item-menu.abierto > .flyout { display: block; }
 
-    .banner-img { height: 300px; object-fit: cover; }
-    @media (max-width: 575.98px) { .banner-img { height: 170px; } }
+    /* Banner con proporción fija: se recorta igual en todas las pantallas.
+       Sube los banners en 1600 x 500 px para que se vean completos. */
+    .banner-img { width: 100%; height: auto; aspect-ratio: 16 / 5; object-fit: cover; }
+    @media (max-width: 575.98px) { .banner-img { aspect-ratio: 16 / 8; } }
 
     .img-producto {
         width: 100%;
-        aspect-ratio: 1 / 1;     /* cuadrada; prueba 4 / 5 si prefieres más alta */
-        object-fit: cover;       /* recorta; usa contain si se cortan las figuras */
+        aspect-ratio: 1 / 1;
+        object-fit: cover;
         background: #f8f9fa;
     }
-    .tarjeta-nueva { width: 170px; flex: 0 0 auto; }
-    @media (max-width: 575.98px) { .tarjeta-nueva { width: 140px; } }
 </style>
 
 <div class="row g-4">
@@ -121,6 +121,8 @@
     </aside>
 
     <section class="col-lg-9 col-xl-10">
+
+        <!-- 1. Banners -->
         {% if banners %}
         <div id="carruselBanners" class="carousel slide mb-4" data-bs-ride="carousel">
             {% if banners|length > 1 %}
@@ -161,31 +163,15 @@
         </div>
         {% endif %}
 
+        <!-- 2. Te puede interesar (solo aparece si ya viste productos) -->
+        {% include "tienda/_bloque_productos.html" with productos=sugeridos titulo="Te puede interesar" %}
+
+        <!-- 3. Nuevos lanzamientos -->
         {% if nuevos %}
-        <div class="d-flex justify-content-between align-items-end mb-2">
-            <h4 class="mb-0">Nuevos lanzamientos</h4>
-            <span class="text-muted small">Actualizado el {{ nuevos.0.creado|date:"d/m/Y" }}</span>
-        </div>
-        <div class="d-flex gap-3 overflow-auto pb-3 mb-4 border-bottom">
-            {% for producto in nuevos %}
-            <a href="{% url 'detalle_producto' producto.pk %}" class="tarjeta-nueva text-decoration-none text-dark">
-                <div class="position-relative">
-                    {% if producto.imagen %}
-                        <img src="{{ producto.imagen.url }}" class="img-producto rounded border" alt="{{ producto.nombre }}">
-                    {% else %}
-                        <div class="img-producto rounded border"></div>
-                    {% endif %}
-                    {% if producto.es_nuevo %}<span class="badge text-bg-danger position-absolute top-0 start-0 m-1">Nuevo</span>{% endif %}
-                    {% if producto.stock == 0 %}<span class="badge text-bg-dark position-absolute bottom-0 start-0 m-1">Agotado</span>{% endif %}
-                </div>
-                <div class="small mt-1 text-truncate" title="{{ producto.nombre }}">{{ producto.nombre }}</div>
-                <div class="small text-muted text-truncate">{{ producto.linea|default_if_none:"" }}</div>
-                <div class="mt-1">{% include "tienda/_precio.html" %}</div>
-            </a>
-            {% endfor %}
-        </div>
+        {% include "tienda/_bloque_productos.html" with productos=nuevos titulo="Nuevos lanzamientos" fecha_nota=nuevos.0.creado|date:"d/m/Y" %}
         {% endif %}
 
+        <!-- 4. Catálogo -->
         <h4 class="mb-3">{{ titulo_lista }} <span class="text-muted fs-6">({{ pagina.paginator.count }})</span></h4>
 
         <div class="row row-cols-2 row-cols-md-3 row-cols-xl-4 g-3">
@@ -196,7 +182,7 @@
                         {% if producto.imagen %}
                             <img src="{{ producto.imagen.url }}" class="img-producto card-img-top" alt="{{ producto.nombre }}">
                         {% else %}
-                            <div class="img-producto card-img-top"></div>
+                            <div class="img-producto card-img-top d-flex align-items-center justify-content-center text-muted"><i class="bi bi-image fs-2"></i></div>
                         {% endif %}
                         {% if producto.condicion %}
                             <span class="badge text-bg-dark position-absolute top-0 start-0 m-2">{{ producto.condicion.nombre }}</span>
@@ -206,7 +192,9 @@
                         {% endif %}
                     </a>
                     <div class="card-body p-2">
-                        <h6 class="card-title mb-1">{{ producto.nombre }}</h6>
+                        <h6 class="card-title mb-1">
+                            <a href="{% url 'detalle_producto' producto.pk %}" class="text-decoration-none text-dark">{{ producto.nombre }}</a>
+                        </h6>
                         <div class="small text-muted">
                             {{ producto.tipo|default_if_none:"" }}{% if producto.franquicia %} · {{ producto.franquicia }}{% endif %}
                         </div>
@@ -214,7 +202,16 @@
                         <div class="mt-1">{% include "tienda/_precio.html" %}</div>
                     </div>
                     <div class="card-footer bg-transparent border-0 pt-0 pb-2 px-2">
-                        <a href="{% url 'detalle_producto' producto.pk %}" class="btn btn-primary btn-sm w-100">Ver</a>
+                        {% if producto.stock > 0 %}
+                        <form method="post" action="{% url 'agregar_al_carrito' producto.pk %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-dark btn-sm w-100">
+                                <i class="bi bi-cart-plus me-1"></i>Agregar al carrito
+                            </button>
+                        </form>
+                        {% else %}
+                        <button type="button" class="btn btn-outline-secondary btn-sm w-100" disabled>Agotado</button>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -236,6 +233,9 @@
             </ul>
         </nav>
         {% endif %}
+
+        <!-- 5. Vistos recientemente: tira de miniaturas al final -->
+        {% include "tienda/_vistos_tira.html" %}
     </section>
 </div>
 

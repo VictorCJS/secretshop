@@ -15,6 +15,7 @@ import os
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 import dj_database_url
+from decimal import Decimal
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -195,6 +196,11 @@ LOGOUT_REDIRECT_URL = "lista_productos"
 
 # Mercado Pago
 MERCADOPAGO_ACCESS_TOKEN = os.environ.get("MERCADOPAGO_ACCESS_TOKEN", "")
+# Comisión de Mercado Pago que se traslada al cliente. En 0 queda desactivada.
+# Copia los valores de tu cuenta de Mercado Pago (estos son solo de ejemplo).
+MP_COMISION_PCT = Decimal(os.environ.get("MP_COMISION_PCT", "3.49"))      # ej. 3.49
+MP_COMISION_FIJA = Decimal(os.environ.get("MP_COMISION_FIJA", "4"))    # ej. 4.00
+MP_COMISION_IVA = Decimal(os.environ.get("MP_COMISION_IVA", "0"))      # ej. 0.16 si tu comisión paga IVA
 # En Railway pon SITE_URL con tu dirección https (por ejemplo https://algo.up.railway.app)
 SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:8000")
 MP_PAYER_EMAIL = os.environ.get("MP_PAYER_EMAIL", "test_user_7741231238480677117@testuser.com")
@@ -205,6 +211,7 @@ TRANSFER_CLABE = os.environ.get("TRANSFER_CLABE", "")
 TIKTOK_URL = os.environ.get("TIKTOK_URL", "")
 INSTAGRAM_URL = os.environ.get("INSTAGRAM_URL", "")
 FACEBOOK_URL = os.environ.get("FACEBOOK_URL", "")
+
 
 
 # Seguridad en producción (solo cuando DEBUG es False)

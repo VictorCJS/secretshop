@@ -14,6 +14,7 @@
     <li class="nav-item"><a class="nav-link" href="{% url 'panel_noticias' %}">Noticias</a>
    <li class="nav-item"> <a class="nav-link" href="{% url 'panel_nosotros' %}">Nosotros</a>
    <li class="nav-item"> <a class="nav-link" href="{% url 'panel_etiquetas' %}">Etiquetas</a>
+    <a class="nav-link {% if seccion == 'promos' %}active{% endif %}" href="{% url 'panel_promos' %}">Códigos promo</a>
 </ul>
 {% block panel %}{% endblock %}
 {% endblock %}
