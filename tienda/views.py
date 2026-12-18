@@ -1,8 +1,11 @@
+import csv
 import hashlib
 import hmac
 import json
 import re
 import uuid
+import logging
+logger = logging.getLogger(__name__)
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -10,7 +13,7 @@ from urllib import error as urlerror, request as urlrequest
 from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.db.models import F
 from django.contrib.auth.forms import UserCreationForm
@@ -324,41 +327,43 @@ def obtener_items_carrito(carrito):
     return items, total
 
 def promo_del_carrito(request, subtotal):
-        """Devuelve (promo, descuento). Si el código ya no sirve, lo quita de la sesión."""
-        codigo = request.session.get("promo")
-        if not codigo:
-            return None, Decimal("0")
-        promo = CodigoPromo.objects.filter(codigo=codigo).first()
-        if promo is None:
-            request.session.pop("promo", None)
-            return None, Decimal("0")
-        ok, motivo = promo.validar(Decimal(subtotal))
-        if not ok:
-            request.session.pop("promo", None)
-            messages.warning(request, motivo)
-            return None, Decimal("0")
-        return promo, promo.calcular(subtotal)
+    """Devuelve (promo, descuento). Si el código ya no sirve, lo quita de la sesión."""
+    codigo = request.session.get("promo")
+    if not codigo:
+        return None, Decimal("0")
+    promo = CodigoPromo.objects.filter(codigo=codigo).first()
+    if promo is None:
+        request.session.pop("promo", None)
+        return None, Decimal("0")
+    ok, motivo = promo.validar(Decimal(subtotal))
+    if not ok:
+        request.session.pop("promo", None)
+        messages.warning(request, motivo)
+        return None, Decimal("0")
+    return promo, promo.calcular(subtotal)
+
 
 @require_POST
 def aplicar_promo(request):
-        codigo = request.POST.get("codigo", "").strip().upper().replace(" ", "")
-        items, total = obtener_items_carrito(request.session.get("carrito", {}))
-        promo = CodigoPromo.objects.filter(codigo=codigo).first()
-        if not promo:
-            messages.error(request, "Ese código no existe.")
+    codigo = request.POST.get("codigo", "").strip().upper().replace(" ", "")
+    items, total = obtener_items_carrito(request.session.get("carrito", {}))
+    promo = CodigoPromo.objects.filter(codigo=codigo).first()
+    if not promo:
+        messages.error(request, "Ese código no existe.")
+    else:
+        ok, motivo = promo.validar(Decimal(total))
+        if ok:
+            request.session["promo"] = promo.codigo
+            messages.success(request, f"Código {promo.codigo} aplicado.")
         else:
-            ok, motivo = promo.validar(Decimal(total))
-            if ok:
-                request.session["promo"] = promo.codigo
-                messages.success(request, f"Código {promo.codigo} aplicado.")
-            else:
-                messages.error(request, motivo)
-        return redirect("ver_carrito")
+            messages.error(request, motivo)
+    return redirect("ver_carrito")
+
 
 @require_POST
 def quitar_promo(request):
-        request.session.pop("promo", None)
-        return redirect("ver_carrito")
+    request.session.pop("promo", None)
+    return redirect("ver_carrito")
 
 
 def pedido_del_cliente(request, pk):
@@ -423,6 +428,54 @@ def _datos_iniciales(usuario, direcciones):
             "referencia": principal.referencia,
         })
     return inicial
+
+
+
+def _enviar(mensaje):
+    """Envía un correo; si falla, lo anota en los logs sin romper la compra."""
+    try:
+        mensaje.send()
+    except Exception:
+        logger.exception("No se pudo enviar el correo: %s", mensaje.subject)
+
+
+def correo_pedido_recibido(pedido):
+    """Confirmación al cliente y aviso al dueño de la tienda."""
+    rastreo = f"{settings.SITE_URL}{reverse('rastrear_pedido')}"
+    lineas = "\n".join(f"- {i.cantidad} x {i.nombre}: ${i.subtotal}" for i in pedido.items.all())
+    descuento = f"\nDescuento ({pedido.codigo_promo}): -${pedido.descuento}" if pedido.descuento else ""
+
+    if pedido.email:
+        cuerpo = (
+            f"Hola {pedido.nombre},\n\n"
+            f"Recibimos tu pedido. Tu código de seguimiento es: {pedido.codigo_legible}\n\n"
+            f"{lineas}{descuento}\n"
+            f"Total: ${pedido.total}\n\n"
+            f"Para pagar o revisar el estatus, entra a {rastreo} con tu código y tu teléfono.\n\n"
+            f"Gracias por tu compra."
+        )
+        _enviar(EmailMessage(
+            subject=f"Recibimos tu pedido {pedido.codigo_legible}",
+            body=cuerpo,
+            to=[pedido.email],
+        ))
+
+    destino = getattr(settings, "ADMIN_NOTIFY_EMAIL", "")
+    if destino:
+        aviso = (
+            f"Nuevo pedido #{pedido.pk} ({pedido.codigo_legible})\n\n"
+            f"Cliente: {pedido.nombre}\n"
+            f"Correo: {pedido.email or '—'}\n"
+            f"Teléfono: {pedido.telefono}\n\n"
+            f"{lineas}{descuento}\n"
+            f"Total: ${pedido.total}\n"
+        )
+        _enviar(EmailMessage(
+            subject=f"Nuevo pedido #{pedido.pk}: ${pedido.total}",
+            body=aviso,
+            to=[destino],
+            reply_to=[pedido.email] if pedido.email else None,
+        ))
 
 
 def checkout(request):
@@ -516,7 +569,7 @@ def checkout(request):
                 # Sin cuenta, el navegador recuerda qué pedidos creó.
                 ids = request.session.get("pedidos_invitado", [])
                 request.session["pedidos_invitado"] = (ids + [pedido.pk])[-20:]
-            # Si ya conectaste los correos, deja aquí: correo_pedido_recibido(pedido)
+            correo_pedido_recibido(pedido)
             return redirect("pedido_confirmado", pk=pedido.pk)
     else:
         form = PedidoForm(initial=_datos_iniciales(request.user, direcciones) if autenticado else None)
@@ -699,12 +752,12 @@ def cotizacion(request):
                     f"Teléfono: {c.telefono or '—'}\n\n"
                     f"Ver en el panel: {settings.SITE_URL}{reverse('panel_cotizaciones')}"
                 )
-                EmailMessage(
+                _enviar(EmailMessage(
                     subject=f"Cotización: {c.producto}",
                     body=cuerpo,
                     to=[destino],
                     reply_to=[c.email] if c.email else None,
-                ).send(fail_silently=True)
+                ))
             messages.success(request, "¡Recibimos tu solicitud! Te contactaremos pronto.")
             return redirect("cotizacion")
     else:
@@ -825,8 +878,9 @@ def pagar_pedido(request, pk):
         "items": items_mp,
         "config": {"online": config_online},
     }
-    if settings.MP_PAYER_EMAIL:
-        cuerpo["payer"] = {"email": settings.MP_PAYER_EMAIL}
+    email_pagador = settings.MP_PAYER_EMAIL or pedido.email
+    if email_pagador:
+        cuerpo["payer"] = {"email": email_pagador}
     estado, orden = mp_request("POST", "/v1/orders", cuerpo)
     if estado not in (200, 201) or not orden.get("checkout_url"):
         print("Mercado Pago respondió:", estado, orden)  # solo para desarrollo
@@ -844,8 +898,6 @@ def noticias(request):
     return render(request, "tienda/noticias.html", {"proximos": proximos, "otras": otras})
 
 
-def nosotros(request):
-    return render(request, "tienda/nosotros.html")
 
 
 
@@ -890,16 +942,6 @@ def firma_webhook_valida(request, data_id):
     ).hexdigest()
     return hmac.compare_digest(calculada, v1)
 
-def noticias(request):
-    todas = Noticia.objects.filter(publicada=True)
-    hoy = date.today()
-    proximos = todas.filter(fecha_evento__gte=hoy).order_by("fecha_evento")
-    otras = todas.exclude(pk__in=proximos.values("pk"))
-    return render(request, "tienda/noticias.html", {"proximos": proximos, "otras": otras})
-
-
-def nosotros(request):
-    return render(request, "tienda/nosotros.html")
 
 @csrf_exempt
 def mp_webhook(request):
@@ -1678,12 +1720,12 @@ def panel_cotizacion_atendida(request, pk):
     c.atendida = not c.atendida
     c.save(update_fields=["atendida"])
     return redirect(f"{reverse('panel_cotizaciones')}?ver={request.POST.get('ver', 'nuevas')}")
-@staff_member_required
+@solo_admin
 def panel_noticias(request):
-    return render(request, "tienda/panel_noticias.html", {"noticias": Noticia.objects.all()})
+    return render(request, "tienda/panel_noticias.html", {"noticias": Noticia.objects.all(), "seccion": "noticias"})
 
 
-@staff_member_required
+@solo_admin
 def panel_noticia_form(request, pk=None):
     noticia = get_object_or_404(Noticia, pk=pk) if pk else None
     form = NoticiaForm(request.POST or None, request.FILES or None, instance=noticia)
@@ -1691,10 +1733,10 @@ def panel_noticia_form(request, pk=None):
         form.save()
         messages.success(request, "Noticia guardada.")
         return redirect("panel_noticias")
-    return render(request, "tienda/panel_noticia_form.html", {"form": form, "noticia": noticia})
+    return render(request, "tienda/panel_noticia_form.html", {"form": form, "noticia": noticia, "seccion": "noticias"})
 
 
-@staff_member_required
+@solo_admin
 @require_POST
 def panel_noticia_eliminar(request, pk):
     get_object_or_404(Noticia, pk=pk).delete()
@@ -1707,7 +1749,7 @@ def nosotros(request):
     })
 
 
-@staff_member_required
+@solo_admin
 def panel_nosotros(request):
     info = Nosotros.cargar()
     form = NosotrosForm(instance=info)
@@ -1736,10 +1778,11 @@ def panel_nosotros(request):
     return render(request, "tienda/panel_nosotros.html", {
         "form": form,
         "fotos": FotoNosotros.objects.all(),
+        "seccion": "nosotros",
     })
 
 
-@staff_member_required
+@solo_admin
 @require_POST
 def panel_nosotros_foto_eliminar(request, pk):
     get_object_or_404(FotoNosotros, pk=pk).delete()
@@ -1783,4 +1826,53 @@ def panel_promo_borrar(request, pk):
     return redirect("panel_promos")
 
 
+@solo_admin
+def panel_clientes_csv(request):
+    respuesta = HttpResponse(content_type="text/csv; charset=utf-8")
+    respuesta["Content-Disposition"] = 'attachment; filename="clientes.csv"'
+    respuesta.write("\ufeff")  # para que Excel lea bien los acentos
+    w = csv.writer(respuesta)
+    w.writerow(["Nombre", "Correo", "Teléfono", "Pedidos", "Último pedido"])
+    vistos = {}
+    for p in Pedido.objects.exclude(email="").order_by("-creado"):
+        clave = p.email.lower()
+        if clave in vistos:
+            vistos[clave][3] += 1
+        else:
+            vistos[clave] = [p.nombre, p.email, p.telefono, 1, p.creado.strftime("%d/%m/%Y")]
+    w.writerows(vistos.values())
+    return respuesta
 
+
+@solo_admin
+def panel_clientes(request):
+    q = request.GET.get("q", "").strip()
+
+    usuarios = get_user_model().objects.annotate(n_pedidos=Count("pedidos")).order_by("-date_joined")
+    if q:
+        usuarios = usuarios.filter(
+            Q(username__icontains=q) | Q(email__icontains=q)
+            | Q(first_name__icontains=q) | Q(last_name__icontains=q)
+        )
+
+    compradores = {}
+    pedidos = Pedido.objects.exclude(email="").order_by("-creado")
+    if q:
+        pedidos = pedidos.filter(Q(email__icontains=q) | Q(nombre__icontains=q) | Q(telefono__icontains=q))
+    for p in pedidos:
+        clave = p.email.lower()
+        if clave in compradores:
+            compradores[clave]["pedidos"] += 1
+        else:
+            compradores[clave] = {
+                "nombre": p.nombre, "email": p.email, "telefono": p.telefono,
+                "pedidos": 1, "ultimo": p.creado, "con_cuenta": p.usuario_id is not None,
+            }
+
+    return render(request, "tienda/panel_clientes.html", {
+        "usuarios": usuarios[:300],
+        "total_usuarios": usuarios.count(),
+        "compradores": list(compradores.values()),
+        "q": q,
+        "seccion": "clientes",
+    })
