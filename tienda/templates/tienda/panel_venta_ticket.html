@@ -29,12 +29,24 @@
             </tr>
             {% endfor %}
         </tbody>
-        <tfoot>
-            <tr><th colspan="2" class="text-end">Total</th><th class="text-end">${{ venta.total }}</th></tr>
-        </tfoot>
+      <tfoot>
+    {% if venta.descuento %}
+    <tr>
+        <td colspan="2" class="text-end">Subtotal</td>
+        <td class="text-end">${{ venta.subtotal_antes_descuento }}</td>
+    </tr>
+    <tr class="text-success">
+        <td colspan="2" class="text-end">
+            Descuento{% if venta.codigo_promo %} ({{ venta.codigo_promo }}){% endif %}
+        </td>
+        <td class="text-end">−${{ venta.descuento }}</td>
+    </tr>
+    {% endif %}
+    <tr><th colspan="2" class="text-end">Total</th><th class="text-end">${{ venta.total }}</th></tr>
+</tfoot>
     </table>
 
-    <p class="mb-1">Pago: <strong>{{ venta.get_metodo_pago_display }}</strong></p>
+    <<p class="mb-1">Pago: <strong>{{ venta.metodo_pago|capfirst }}</strong></p>
     {% if venta.metodo_pago == "efectivo" %}
         <p class="mb-1">Recibido: ${{ venta.monto_recibido }}</p>
         <p class="mb-1">Cambio: ${{ venta.cambio }}</p>

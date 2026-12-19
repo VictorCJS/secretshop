@@ -54,29 +54,44 @@
         </form>
     </div>
 
-    <div class="col-md-5">
-        <h4>Resumen</h4>
-        <ul class="list-group mb-3">
-            {% for item in items %}
-            <li class="list-group-item d-flex justify-content-between">
-                <span>{{ item.cantidad }} x {{ item.producto.nombre }}</span>
-                <span>${{ item.subtotal }}</span>
-            </li>
-            {% endfor %}
-            {% if promo %}
-            <li class="list-group-item d-flex justify-content-between">
-                <span>Subtotal</span><span>${{ total }}</span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between text-success">
-                <span>Descuento ({{ promo.codigo }})</span><span>−${{ descuento }}</span>
-            </li>
-            {% endif %}
-            <li class="list-group-item d-flex justify-content-between fw-bold">
-                <span>Total</span>
-                <span>${{ total_final }}</span>
-            </li>
-        </ul>
-    </div>
+   <div class="col-md-5">
+    <h4>Resumen</h4>
+    <ul class="list-group mb-3">
+        {% for item in items %}
+        <li class="list-group-item d-flex justify-content-between align-items-start">
+            <div>
+                <div>{{ item.cantidad }} x {{ item.producto.nombre }}</div>
+                {% if item.producto.en_oferta %}
+                <div class="small">
+                    <span class="text-muted text-decoration-line-through">${{ item.producto.precio }}</span>
+                    <span class="text-danger fw-semibold">${{ item.producto.precio_final }}</span>
+                    <span class="badge bg-danger">−{{ item.producto.descuento_porcentaje }}%</span>
+                    <span class="text-muted">c/u</span>
+                </div>
+                {% endif %}
+            </div>
+            <span>${{ item.subtotal }}</span>
+        </li>
+        {% endfor %}
+
+        {% if promo %}
+        <li class="list-group-item d-flex justify-content-between">
+            <span>Subtotal</span><span>${{ total }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between text-success">
+            <span>Descuento ({{ promo.codigo }})</span><span>−${{ descuento }}</span>
+        </li>
+        {% endif %}
+
+        <li class="list-group-item d-flex justify-content-between fw-bold">
+            <span>Total</span>
+            <span>
+                {% if promo %}<span class="text-muted fw-normal text-decoration-line-through me-1">${{ total }}</span>{% endif %}
+                ${{ total_final }}
+            </span>
+        </li>
+    </ul>
+</div>
 </div>
 
 {{ direcciones_json|json_script:"datos-direcciones" }}

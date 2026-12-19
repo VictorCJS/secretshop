@@ -116,14 +116,35 @@
                         </table>
                     </div>
 
-                    <div class="d-flex justify-content-between align-items-center border-top pt-3 mb-3">
-                        <span class="fs-5">Total</span>
-                        <span class="display-6 fw-bold" id="total-venta">$0.00</span>
+                    <div class="border-top pt-3 mb-3">
+                        <div id="fila-descuento" style="display: none;">
+                            <div class="d-flex justify-content-between text-muted">
+                                <span>Subtotal</span><span id="subtotal-venta">$0.00</span>
+                            </div>
+                            <div class="d-flex justify-content-between text-success mb-2">
+                                <span>Descuento <span id="etiqueta-promo"></span></span>
+                                <span id="descuento-venta">−$0.00</span>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="fs-5">Total</span>
+                            <span class="display-6 fw-bold" id="total-venta">$0.00</span>
+                        </div>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label" for="cliente">Cliente (opcional)</label>
                         <input type="text" name="cliente" id="cliente" class="form-control" maxlength="200">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="codigo_promo">Código de descuento (opcional)</label>
+                        <div class="input-group">
+                            <input type="text" name="codigo_promo" id="codigo_promo" class="form-control text-uppercase"
+                                   maxlength="30" autocomplete="off">
+                            <button type="button" class="btn btn-outline-dark" id="btn-promo">Aplicar</button>
+                        </div>
+                        <div id="msg-promo" class="form-text fw-semibold"></div>
                     </div>
 
                     <div class="mb-3">
@@ -188,6 +209,22 @@
     var bloqueTransf = document.getElementById("bloque-transferencia");
     var confirmada = document.getElementById("transferencia_confirmada");
     var metodos = document.querySelectorAll("input[name=metodo_pago]");
+
+    // ---- Código de descuento ----
+    var promoInput = document.getElementById("codigo_promo");
+    var promoBtn = document.getElementById("btn-promo");
+    var promoMsg = document.getElementById("msg-promo");
+    var filaDescuento = document.getElementById("fila-descuento");
+    var subtotalEl = document.getElementById("subtotal-venta");
+    var descuentoEl = document.getElementById("descuento-venta");
+    var etiquetaPromo = document.getElementById("etiqueta-promo");
+    var csrf = form.querySelector("[name=csrfmiddlewaretoken]").value;
+    var urlPromo = "{% url 'panel_venta_promo' %}";
+    var promoAplicada = "";   // código ya validado por el servidor
+    var descuento = 0;        // en centavos
+    var subtotalPromo = -1;   // subtotal con el que se validó
+    var ultimoSubtotal = 0;
+    var validando = false;
 
     var porCodigo = {};
     filas.forEach(function (fila) {
@@ -302,6 +339,50 @@
         }
     }
 
+    // ---- Código de descuento: lo valida el servidor ----
+
+    function mensajePromo(texto, tipo) {
+        promoMsg.textContent = texto;
+        promoMsg.className = "form-text fw-semibold text-" + tipo;
+    }
+
+    function quitarPromo(texto, tipo) {
+        promoAplicada = "";
+        descuento = 0;
+        subtotalPromo = -1;
+        mensajePromo(texto || "", tipo || "muted");
+    }
+
+    function validarPromo(subtotal) {
+        var codigo = promoInput.value.trim().toUpperCase();
+        if (!codigo) { quitarPromo(""); calcular(); return; }
+        validando = true;
+        promoBtn.disabled = true;
+        fetch(urlPromo, {
+            method: "POST",
+            headers: { "X-CSRFToken": csrf },
+            body: new URLSearchParams({ codigo: codigo, subtotal: (subtotal / 100).toFixed(2) })
+        }).then(function (r) { return r.json(); }).then(function (d) {
+            validando = false;
+            promoBtn.disabled = false;
+            if (d.ok) {
+                promoAplicada = codigo;
+                subtotalPromo = subtotal;
+                descuento = aCentavos(d.descuento);
+                etiquetaPromo.textContent = "(" + codigo + ")";
+                mensajePromo(d.etiqueta + " de descuento aplicado.", "success");
+            } else {
+                quitarPromo(d.mensaje, "danger");
+            }
+            calcular();
+        }).catch(function () {
+            validando = false;
+            promoBtn.disabled = false;
+            quitarPromo("No se pudo validar el código. Intenta de nuevo.", "danger");
+            calcular();
+        });
+    }
+
     // ---- Totales y pago ----
 
     function calcular() {
@@ -318,6 +399,19 @@
             total += sub;
             piezas += cant;
         });
+
+        // Descuento: si el subtotal cambió después de aplicar el código, se valida de nuevo.
+        var subtotal = total;
+        ultimoSubtotal = subtotal;
+        if (promoAplicada && subtotal !== subtotalPromo && !validando) {
+            descuento = 0;
+            validarPromo(subtotal);
+        }
+        total = Math.max(subtotal - descuento, 0);
+        subtotalEl.textContent = dinero(subtotal);
+        descuentoEl.textContent = "−" + dinero(descuento);
+        filaDescuento.style.display = (promoAplicada && descuento > 0) ? "" : "none";
+
         totalEl.textContent = dinero(total);
         piezasEl.textContent = piezas + (piezas === 1 ? " pieza" : " piezas");
 
@@ -329,7 +423,11 @@
         bloqueEfectivo.style.display = (m === "efectivo") ? "" : "none";
         bloqueTransf.style.display = (m === "transferencia") ? "" : "none";
 
-        var puede = total > 0 && !hayPrecioMalo;
+        var puede = subtotal > 0 && !hayPrecioMalo && !validando;
+        // Si escribiste un código y no lo aplicaste, no se puede cobrar.
+        var escrito = promoInput.value.trim().toUpperCase();
+        if (escrito && escrito !== promoAplicada) { puede = false; }
+
         cambioEl.textContent = "";
         if (m === "efectivo") {
             if (recibido.value.trim() !== "") {
@@ -424,6 +522,17 @@
     recibido.addEventListener("input", calcular);
     confirmada.addEventListener("change", calcular);
     metodos.forEach(function (m) { m.addEventListener("change", calcular); });
+
+    // ---- Eventos del código de descuento ----
+
+    promoBtn.addEventListener("click", function () { validarPromo(ultimoSubtotal); });
+    promoInput.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); validarPromo(ultimoSubtotal); }
+    });
+    promoInput.addEventListener("input", function () {
+        if (promoAplicada && promoInput.value.trim().toUpperCase() !== promoAplicada) { quitarPromo(""); }
+        calcular();
+    });
 
     refrescar();
     buscador.focus();

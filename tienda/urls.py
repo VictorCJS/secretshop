@@ -75,4 +75,5 @@ path("carrito/promo/", views.aplicar_promo, name="aplicar_promo"),
 path("carrito/promo/quitar/", views.quitar_promo, name="quitar_promo"),
 path("administrar/clientes/", views.panel_clientes, name="panel_clientes"),
 path("administrar/clientes.csv", views.panel_clientes_csv, name="panel_clientes_csv"),
+path("administrar/ventas/promo/", views.panel_venta_promo, name="panel_venta_promo"),
 ]

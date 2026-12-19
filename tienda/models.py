@@ -392,12 +392,11 @@ class Pedido(models.Model):
                 if item.producto_id:
                     Producto.objects.filter(pk=item.producto_id).update(
                         stock=F("stock") + item.cantidad
-
                     )
-                    if self.codigo_promo:
-                        CodigoPromo.objects.filter(codigo=self.codigo_promo, usos__gt=0).update(
-                            usos=F("usos") - 1
-                        )
+            if self.codigo_promo:
+                CodigoPromo.objects.filter(codigo=self.codigo_promo, usos__gt=0).update(
+                    usos=F("usos") - 1
+                )
             self.estado = self.Estado.CANCELADO
             self.save(update_fields=["estado"])
         return True
@@ -421,6 +420,11 @@ class Pedido(models.Model):
         if self.monto_recibido is None:
             return None
         return self.monto_recibido - self.total
+
+    @property
+    def subtotal_antes_descuento(self):
+        return self.total + self.descuento
+
     @property
     def base_cobro(self):
         """Lo que se cobra ahora: el anticipo si es preventa, o el total."""
@@ -455,7 +459,7 @@ class PedidoItem(models.Model):
 
 def registrar_venta_fisica(
     lineas, metodo_pago="", usuario=None, cliente="",
-    monto_recibido=None, referencia="",
+    monto_recibido=None, referencia="",codigo_promo="",
 ):
     """lineas = [(producto_id, cantidad, precio_o_None), ...]
 
@@ -500,14 +504,30 @@ def registrar_venta_fisica(
             )
             total += precio * cantidad
 
-        if metodo_pago == "efectivo":
-            if monto_recibido is not None and monto_recibido < total:
-                raise ValidationError("El monto recibido es menor al total.")
-            pedido.monto_recibido = monto_recibido if monto_recibido is not None else total
+            descuento = Decimal("0")
+            codigo_promo = (codigo_promo or "").strip().upper()
+            if codigo_promo:
+                promo = CodigoPromo.objects.select_for_update().filter(codigo=codigo_promo).first()
+                if promo is None:
+                    raise ValidationError("Ese código de descuento no existe.")
+                ok, mensaje = promo.validar(total)
+                if not ok:
+                    raise ValidationError(mensaje)
+                descuento = promo.calcular(total)
+                CodigoPromo.objects.filter(pk=promo.pk).update(usos=F("usos") + 1)
+                pedido.codigo_promo = promo.codigo
 
-        pedido.total = total
-        pedido.save(update_fields=["total", "monto_recibido"])
-    return pedido
+            total_final = total - descuento
+
+            if metodo_pago == "efectivo":
+                if monto_recibido is not None and monto_recibido < total_final:
+                    raise ValidationError("El monto recibido es menor al total.")
+                pedido.monto_recibido = monto_recibido if monto_recibido is not None else total_final
+
+            pedido.descuento = descuento
+            pedido.total = total_final
+            pedido.save(update_fields=["total", "monto_recibido", "descuento", "codigo_promo"])
+        return pedido
 
 
 class Direccion(models.Model):

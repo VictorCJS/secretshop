@@ -16,6 +16,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.db.models import F
+from django.http import Http404, HttpResponse, JsonResponse
 from django.contrib.auth.forms import UserCreationForm
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -1413,7 +1414,7 @@ def panel_venta_fisica(request):
         cliente = " ".join(request.POST.get("cliente", "").split())[:200]
         referencia = request.POST.get("referencia", "").strip()[:100]
         confirmada = request.POST.get("transferencia_confirmada") == "on"
-
+        codigo_promo = request.POST.get("codigo_promo", "").strip()[:30]
         try:
             lineas = []
             for p in productos:
@@ -1440,6 +1441,7 @@ def panel_venta_fisica(request):
                 cliente=cliente,
                 monto_recibido=recibido,
                 referencia=referencia,
+                codigo_promo=codigo_promo
             )
         except (ValueError, InvalidOperation):
             messages.error(request, "Revisa las cantidades y los precios.")
@@ -1876,4 +1878,23 @@ def panel_clientes(request):
         "compradores": list(compradores.values()),
         "q": q,
         "seccion": "clientes",
+    })
+@solo_admin
+@require_POST
+def panel_venta_promo(request):
+    codigo = request.POST.get("codigo", "").strip().upper()
+    try:
+        subtotal = Decimal(request.POST.get("subtotal", "0").replace(",", "."))
+    except InvalidOperation:
+        subtotal = Decimal("0")
+    promo = CodigoPromo.objects.filter(codigo=codigo).first()
+    if promo is None:
+        return JsonResponse({"ok": False, "mensaje": "Ese código no existe."})
+    ok, mensaje = promo.validar(subtotal)
+    if not ok:
+        return JsonResponse({"ok": False, "mensaje": mensaje})
+    return JsonResponse({
+        "ok": True,
+        "descuento": str(promo.calcular(subtotal)),
+        "etiqueta": promo.etiqueta_valor,
     })
