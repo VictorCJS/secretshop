@@ -223,7 +223,7 @@ class ProductoForm(forms.ModelForm):
     )
 
     field_order = [
-        "franquicia_texto", "tipo_texto", "linea_texto", "presentacion", "condicion",
+        "franquicia_texto", "tipo_texto", "linea_texto", "presentacion","idioma", "condicion",
         "detalle_condicion", "nombre", "descripcion", "precio", "precio_oferta",
         "oferta_hasta", "stock", "codigo_barras", "imagen", "imagenes_extra", "activo",
     ]
@@ -231,7 +231,7 @@ class ProductoForm(forms.ModelForm):
     class Meta:
         model = Producto
         fields = [
-            "nombre", "descripcion", "presentacion", "precio", "precio_oferta",
+            "nombre", "descripcion", "presentacion","idioma","precio", "precio_oferta",
             "oferta_hasta", "stock", "codigo_barras", "imagen", "detalle_condicion",
             "activo",
         ]
@@ -243,6 +243,7 @@ class ProductoForm(forms.ModelForm):
             "precio_oferta": "Precio de oferta",
             "oferta_hasta": "La oferta termina el",
             "codigo_barras": "Código de barras",
+            "idioma": "Idioma (solo TCG)",
         }
         help_texts = {
             "precio_oferta": "Opcional. Debe ser menor al precio normal.",
