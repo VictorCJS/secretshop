@@ -105,19 +105,21 @@
     tipo.addEventListener("input", filtrarEstados);
     filtrarEstados();
 
-    // Presentación solo para TCG
-    var presentacion = document.getElementById("id_presentacion");
-    if (presentacion) {
-        var bloquePresentacion = presentacion.closest(".mb-3");
+    // Presentación e idioma solo para TCG
+    var camposTcg = ["id_presentacion", "id_idioma"].map(function (id) {
+        var c = document.getElementById(id);
+        return c ? { campo: c, bloque: c.closest(".mb-3") } : null;
+    }).filter(Boolean);
 
-        function mostrarPresentacion() {
-            var esTcg = normalizar(tipo.value) === "tcg";
-            bloquePresentacion.hidden = !esTcg;
-            if (!esTcg) { presentacion.value = ""; }
-        }
-        tipo.addEventListener("input", mostrarPresentacion);
-        mostrarPresentacion();
+    function mostrarCamposTcg() {
+        var esTcg = normalizar(tipo.value) === "tcg";
+        camposTcg.forEach(function (x) {
+            x.bloque.hidden = !esTcg;
+            if (!esTcg) { x.campo.value = ""; }
+        });
     }
+    tipo.addEventListener("input", mostrarCamposTcg);
+    mostrarCamposTcg();
 
     // Sugerencias de línea según tipo y franquicia
     var franquicia = document.getElementById("id_franquicia_texto");

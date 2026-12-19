@@ -173,6 +173,7 @@ if os.environ.get("EMAIL_HOST"):
                 "use_tls": True,
                 "username": os.environ.get("EMAIL_HOST_USER", ""),
                 "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
+                "timeout": 10,
             },
         },
     }

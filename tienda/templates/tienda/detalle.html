@@ -1,4 +1,3 @@
-
 {% extends "tienda/base.html" %}
 
 {% block titulo %}{{ producto.nombre }}{% endblock %}
@@ -45,13 +44,16 @@
     </div>
 
     <div class="col-md-6">
-        <h1>{{ producto.nombre }}</h1>
+        <h1>{{ producto.nombre }}
+            {% if producto.idioma %}<span class="badge text-bg-light border fs-6 align-middle">{{ producto.get_idioma_display }}</span>{% endif %}
+        </h1>
         <p class="text-muted mb-2">
             {{ producto.tipo|default_if_none:"" }}{% if producto.franquicia %} · {{ producto.franquicia }}{% endif %}
         </p>
 
         <ul class="list-unstyled mb-3">
             {% if producto.linea %}<li><strong>Línea:</strong> {{ producto.linea }}</li>{% endif %}
+            {% if producto.idioma %}<li><strong>Idioma:</strong> {{ producto.get_idioma_display }}</li>{% endif %}
             {% if producto.condicion %}
             <li>
                 <strong>Estado:</strong> {{ producto.condicion.nombre }}
@@ -74,7 +76,10 @@
         {% endif %}
     </div>
 </div>
+
 <div class="mt-5">
     {% include "tienda/_bloque_productos.html" with productos=sugeridos titulo="También te puede interesar" %}
 </div>
+
+{% include "tienda/_vistos_tira.html" %}
 {% endblock %}

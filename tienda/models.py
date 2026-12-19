@@ -232,6 +232,18 @@ class Producto(models.Model):
     imagen = models.ImageField(upload_to="productos/", blank=True)
     activo = models.BooleanField(default=True)
     creado = models.DateTimeField(auto_now_add=True)
+    class Idioma(models.TextChoices):
+        INGLES = "en", "Inglés (EE. UU.)"
+        JAPONES = "jp", "Japonés"
+        ESPANOL = "es", "Español"
+        COREANO = "ko", "Coreano"
+        CHINO = "zh", "Chino"
+        OTRO = "otro", "Otro"
+
+    idioma = models.CharField(
+        "Idioma", max_length=5, choices=Idioma.choices, blank=True,
+        help_text="Solo para TCG.",
+    )
 
     def __str__(self):
         return self.nombre

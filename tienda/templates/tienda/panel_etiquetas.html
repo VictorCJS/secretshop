@@ -1,360 +1,455 @@
 {% extends "tienda/panel_base.html" %}
-
 {% block titulo %}Etiquetas{% endblock %}
-
 {% block panel %}
-<style>
-    .etiqueta {
-        box-sizing: border-box;
-        width: var(--w);
-        height: var(--h);
-        padding: 1.2mm;
-        overflow: hidden;
-        background: #fff;
-        color: #000;
-        font-family: Arial, Helvetica, sans-serif;
-        text-align: center;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        outline: 1px dashed #bbb;
-    }
-    .et-nombre {
-        font-size: var(--fn);
-        line-height: 1.1;
-        font-weight: 600;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-    }
-    .et-precio {
-        font-size: var(--fp);
-        font-weight: 800;
-        line-height: 1.1;
-    }
-    .et-codigo svg {
-        width: 100%;
-        height: var(--hb);
-        display: block;
-    }
-
-    #hoja.modo-hoja .etiqueta {
-        display: inline-flex;
-        margin: 0 2mm 2mm 0;
-        vertical-align: top;
-    }
-
-    @media screen {
-        #hoja.modo-rollo .etiqueta { margin-bottom: 4mm; }
-    }
-
-    @media print {
-        body * { visibility: hidden !important; }
-        #hoja, #hoja * { visibility: visible !important; }
-        #hoja { position: absolute; left: 0; top: 0; }
-        .etiqueta { outline: none !important; }
-        #hoja.modo-rollo .etiqueta { break-after: page; page-break-after: always; }
-        #hoja.modo-rollo .etiqueta:last-child { break-after: auto; page-break-after: auto; }
-        #hoja.modo-hoja .etiqueta { outline: 1px dashed #ccc !important; break-inside: avoid; }
-    }
-</style>
-
-<style id="estilo-impresion"></style>
-
-<h4 class="mb-3">Etiquetas de código de barras</h4>
+<h4 class="mb-1"><i class="bi bi-upc"></i> Etiquetas con código de barras</h4>
+<p class="text-muted">Elige los productos, el tamaño de tu etiqueta y cuántas copias quieres. Para impresoras de rollo o mini impresoras Bluetooth usa <strong>Una etiqueta por página</strong>.</p>
 
 <div class="row g-4">
-    <div class="col-lg-6">
-        <input type="search" id="buscador" class="form-control mb-2"
-               placeholder="Buscar producto o código..." autocomplete="off">
-        <div id="lista" class="list-group" style="max-height: 460px; overflow-y: auto;"></div>
-        <div id="aviso-lista" class="form-text"></div>
-    </div>
-
-    <div class="col-lg-6">
+    <div class="col-lg-7">
         <div class="card mb-3">
             <div class="card-body">
-                <h6>Papel</h6>
-                <div class="mb-2">
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="modo" id="modo-rollo" value="rollo" checked>
-                        <label class="form-check-label" for="modo-rollo">Rollo de etiquetas (térmica)</label>
-                    </div>
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="modo" id="modo-hoja" value="hoja">
-                        <label class="form-check-label" for="modo-hoja">Hoja carta</label>
-                    </div>
-                </div>
-                <div class="row g-2 align-items-end">
-                    <div class="col-5">
-                        <label class="form-label small mb-1" for="tamano">Tamaño de la etiqueta</label>
-                        <select id="tamano" class="form-select form-select-sm">
-                            <option value="50x30">50 × 30 mm</option>
-                            <option value="40x25">40 × 25 mm</option>
-                            <option value="60x40">60 × 40 mm</option>
-                            <option value="30x20">30 × 20 mm</option>
-                            <option value="100x50">100 × 50 mm</option>
-                            <option value="otro">Otro…</option>
-                        </select>
-                    </div>
-                    <div class="col-3">
-                        <label class="form-label small mb-1" for="ancho">Ancho (mm)</label>
-                        <input type="number" id="ancho" class="form-control form-control-sm" min="15" max="200" value="50">
-                    </div>
-                    <div class="col-3">
-                        <label class="form-label small mb-1" for="alto">Alto (mm)</label>
-                        <input type="number" id="alto" class="form-control form-control-sm" min="10" max="200" value="30">
-                    </div>
-                </div>
-                <div class="form-text">
-                    Al imprimir, elige tu impresora de etiquetas, el mismo tamaño de papel,
-                    márgenes en «Ninguno» y escala al 100 %.
-                </div>
+                <label class="form-label fw-semibold" for="buscador">Agregar producto</label>
+                <input type="text" id="buscador" class="form-control form-control-lg" placeholder="Escanea el código o escribe el nombre" autocomplete="off">
+                <div id="resultados" class="list-group mt-2"></div>
             </div>
         </div>
 
-        <div class="d-flex align-items-center gap-3 mb-3">
-            <button type="button" id="btn-imprimir" class="btn btn-dark" disabled>
-                <i class="bi bi-printer"></i> Imprimir <span id="total-etiquetas">0</span> etiqueta(s)
-            </button>
-            <button type="button" id="btn-limpiar" class="btn btn-outline-secondary btn-sm">Quitar todo</button>
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>Etiquetas a imprimir</span>
+                <span class="badge text-bg-dark" id="total-etiquetas">0</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead><tr><th>Producto</th><th style="width:120px">Copias</th><th></th></tr></thead>
+                    <tbody id="cola">
+                        <tr id="cola-vacia"><td colspan="3" class="text-muted text-center py-4">Aún no has agregado productos.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label fw-semibold" for="modo">Cómo imprimir</label>
+                    <select id="modo" class="form-select">
+                        <option value="rollo">Una etiqueta por página (rollo / mini impresora)</option>
+                        <option value="hoja">Varias por hoja carta</option>
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label fw-semibold" for="preset">Tamaño de la etiqueta (mm)</label>
+                    <select id="preset" class="form-select">
+                        <option value="50x30">50 × 30</option>
+                        <option value="40x30">40 × 30</option>
+                        <option value="40x25">40 × 25</option>
+                        <option value="30x20">30 × 20</option>
+                        <option value="58x40">58 × 40 (papel de 58 mm)</option>
+                        <option value="60x40">60 × 40</option>
+                        <option value="100x50">100 × 50</option>
+                        <option value="custom">Personalizado…</option>
+                    </select>
+                </div>
+                <div class="row g-2 mb-3" id="custom-tam" style="display:none">
+                    <div class="col"><div class="input-group"><span class="input-group-text">Ancho</span><input type="number" id="ancho" class="form-control" min="15" max="200" value="50"></div></div>
+                    <div class="col"><div class="input-group"><span class="input-group-text">Alto</span><input type="number" id="alto" class="form-control" min="10" max="200" value="30"></div></div>
+                </div>
+
+                <div class="d-grid gap-2">
+                    <button type="button" id="btn-imprimir" class="btn btn-dark" disabled><i class="bi bi-printer"></i> Imprimir</button>
+                    <button type="button" id="btn-png" class="btn btn-outline-dark" disabled><i class="bi bi-download"></i> Descargar como imagen (PNG)</button>
+                    <button type="button" id="btn-compartir" class="btn btn-outline-dark" disabled style="display:none"><i class="bi bi-share"></i> Compartir a la app de la impresora</button>
+                </div>
+                <div id="aviso" class="small mt-2"></div>
+            </div>
         </div>
 
-        <h6>Vista previa</h6>
-        <div class="border rounded p-2 bg-light" style="max-height: 420px; overflow: auto;">
-            <div id="hoja" class="modo-rollo"></div>
-            <div id="vacio" class="text-muted small">Elige productos y cuántas etiquetas quieres de cada uno.</div>
+        <div class="card">
+            <div class="card-header">Vista previa</div>
+            <div class="card-body bg-light d-flex justify-content-center align-items-center" style="min-height:120px; overflow:auto">
+                <div id="vista" class="text-muted small">Agrega un producto para ver su etiqueta.</div>
+            </div>
         </div>
+
+        <details class="mt-3 small">
+            <summary class="fw-semibold">¿Sale la hoja completa o se corta?</summary>
+            <ul class="mt-2 ps-3">
+                <li><strong>Desde la computadora:</strong> en la ventana de impresión elige tu impresora, en <em>Más opciones</em> pon <strong>Márgenes: Ninguno</strong> y <strong>Escala: 100%</strong>. Si tu impresora tiene un tamaño de papel personalizado (en sus Preferencias), crea uno con el mismo tamaño que la etiqueta.</li>
+                <li><strong>Mini impresora Bluetooth:</strong> casi siempre es más fácil usar <strong>Descargar como imagen</strong> (o <strong>Compartir</strong> desde el celular) y abrir la imagen en la app de la impresora. Ahí eliges cuántas copias imprimir.</li>
+            </ul>
+        </details>
     </div>
 </div>
 
-{{ catalogo|json_script:"datos-catalogo" }}
-
+{{ catalogo|json_script:"catalogo-data" }}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <script>
 (function () {
-    var catalogo = JSON.parse(document.getElementById("datos-catalogo").textContent);
-    var porId = {};
-    catalogo.forEach(function (p) { porId[p.id] = p; });
+    const catalogo = JSON.parse(document.getElementById("catalogo-data").textContent);
+    const porId = new Map(catalogo.map(p => [p.id, p]));
+    const el = id => document.getElementById(id);
+    const LS = "etiquetas_cfg_v2";
+    const K = 8; // píxeles por mm en la imagen (203 dpi, lo común en impresoras térmicas)
+    let cola = []; // { id, copias }
 
-    var copias = {};   // id -> cantidad de etiquetas
-
-    var buscador = document.getElementById("buscador");
-    var lista = document.getElementById("lista");
-    var avisoLista = document.getElementById("aviso-lista");
-    var hoja = document.getElementById("hoja");
-    var vacio = document.getElementById("vacio");
-    var estilo = document.getElementById("estilo-impresion");
-    var tamano = document.getElementById("tamano");
-    var ancho = document.getElementById("ancho");
-    var alto = document.getElementById("alto");
-    var btnImprimir = document.getElementById("btn-imprimir");
-    var btnLimpiar = document.getElementById("btn-limpiar");
-    var totalEl = document.getElementById("total-etiquetas");
-    var modos = document.querySelectorAll("input[name=modo]");
-
-    var MAX_POR_PRODUCTO = 200;
-
-    function normalizar(t) {
-        return (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    // ---------- configuración recordada ----------
+    function cargarCfg() {
+        try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; }
     }
-    function dinero(txt) {
-        var n = parseFloat(txt);
-        return "$" + (n % 1 ? n.toFixed(2) : n.toFixed(0));
-    }
-    function modoActual() {
-        var m = document.querySelector("input[name=modo]:checked");
-        return m ? m.value : "rollo";
-    }
-
-    // ---- Ajustes recordados en este navegador (si se puede) ----
-    try {
-        var guardado = JSON.parse(localStorage.getItem("ajustes-etiquetas") || "{}");
-        if (guardado.tamano) { tamano.value = guardado.tamano; }
-        if (guardado.ancho) { ancho.value = guardado.ancho; }
-        if (guardado.alto) { alto.value = guardado.alto; }
-        if (guardado.modo) {
-            modos.forEach(function (m) { m.checked = (m.value === guardado.modo); });
-        }
-    } catch (e) { /* sin almacenamiento, no pasa nada */ }
-
-    function guardarAjustes() {
+    function guardarCfg() {
         try {
-            localStorage.setItem("ajustes-etiquetas", JSON.stringify({
-                tamano: tamano.value, ancho: ancho.value, alto: alto.value, modo: modoActual()
+            localStorage.setItem(LS, JSON.stringify({
+                modo: el("modo").value, preset: el("preset").value,
+                ancho: el("ancho").value, alto: el("alto").value,
             }));
-        } catch (e) { /* ignorar */ }
+        } catch (e) { /* sin almacenamiento: no pasa nada */ }
     }
+    const cfg = cargarCfg();
+    if (cfg.modo) el("modo").value = cfg.modo;
+    if (cfg.preset) el("preset").value = cfg.preset;
+    if (cfg.ancho) el("ancho").value = cfg.ancho;
+    if (cfg.alto) el("alto").value = cfg.alto;
 
-    function medidas() {
-        var w, h;
-        if (tamano.value === "otro") {
-            w = parseFloat(ancho.value); h = parseFloat(alto.value);
-        } else {
-            var partes = tamano.value.split("x");
-            w = parseFloat(partes[0]); h = parseFloat(partes[1]);
-            ancho.value = w; alto.value = h;
+    function tamano() {
+        const v = el("preset").value;
+        if (v === "custom") {
+            const w = Math.min(200, Math.max(15, parseFloat(el("ancho").value) || 50));
+            const h = Math.min(200, Math.max(10, parseFloat(el("alto").value) || 30));
+            return [w, h];
         }
-        if (isNaN(w) || w < 15) { w = 50; }
-        if (isNaN(h) || h < 10) { h = 30; }
+        const [w, h] = v.split("x").map(Number);
         return [w, h];
     }
 
-    // ---- Etiquetas ----
-    function dibujarHoja() {
-        var m = medidas();
-        var w = m[0], h = m[1];
-        var modo = modoActual();
+    function msg(t, clase) { el("aviso").textContent = t || ""; el("aviso").className = "small mt-2 " + (clase || ""); }
 
-        hoja.className = "modo-" + modo;
-        hoja.style.setProperty("--w", w + "mm");
-        hoja.style.setProperty("--h", h + "mm");
-        hoja.style.setProperty("--fn", Math.max(5.5, Math.min(9, h * 0.2)) + "pt");
-        hoja.style.setProperty("--fp", Math.max(7, Math.min(16, h * 0.32)) + "pt");
-        hoja.style.setProperty("--hb", (h * 0.4) + "mm");
+    // ---------- medidas compartidas por impresión, vista previa e imagen ----------
+    function medidas(h) {
+        return {
+            pad: h < 25 ? 1 : 1.5,
+            nom: Math.max(2.2, h * 0.085),
+            pre: h * 0.16,
+        };
+    }
 
-        estilo.textContent = (modo === "rollo")
-            ? "@page { size: " + w + "mm " + h + "mm; margin: 0; }"
-            : "@page { size: letter; margin: 8mm; }";
+    function codigoSVG(codigo) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        JsBarcode(svg, codigo, { format: "CODE128", width: 2, height: 50, margin: 0, displayValue: true, fontSize: 16, textMargin: 2 });
+        const w = parseFloat(svg.getAttribute("width"));
+        const h = parseFloat(svg.getAttribute("height"));
+        if (w && h) svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+        svg.removeAttribute("width");
+        svg.removeAttribute("height");
+        svg.setAttribute("shape-rendering", "crispEdges");
+        svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+        return svg.outerHTML;
+    }
 
-        hoja.innerHTML = "";
-        var total = 0;
-        Object.keys(copias).forEach(function (id) {
-            var p = porId[id];
-            var n = copias[id];
-            if (!p || !p.codigo || n < 1) { return; }
-            for (var i = 0; i < n; i++) {
-                var et = document.createElement("div");
-                et.className = "etiqueta";
+    function esc(t) {
+        return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
 
-                var nombre = document.createElement("div");
-                nombre.className = "et-nombre";
-                nombre.textContent = p.nombre;
+    function etiquetaHTML(p) {
+        let codigoHtml = "";
+        if (p.codigo) {
+            try { codigoHtml = codigoSVG(p.codigo); } catch (e) { codigoHtml = ""; }
+        }
+        return '<div class="eti"><div class="eti-nom">' + esc(p.nombre) + '</div>' +
+               '<div class="eti-cod">' + codigoHtml + '</div>' +
+               '<div class="eti-pie"><div>' + (p.idioma ? '<span class="eti-idi">' + esc(p.idioma) + '</span>' : '') + '</div>' +
+               '<div class="eti-pre">$' + esc(p.precio) + '</div></div></div>';
+    }
 
-                var precio = document.createElement("div");
-                precio.className = "et-precio";
-                precio.textContent = dinero(p.precio);
+    function cssEtiqueta(w, h) {
+        const m = medidas(h);
+        return ".eti{box-sizing:border-box;width:" + w + "mm;height:" + h + "mm;padding:" + m.pad + "mm;" +
+               "display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;" +
+               "background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif}" +
+               ".eti-nom{font-weight:700;font-size:" + m.nom + "mm;line-height:1.1;display:-webkit-box;" +
+               "-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}" +
+               ".eti-cod{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0.5mm 0}" +
+               ".eti-cod svg{max-width:100%;max-height:100%}" +
+               ".eti-pie{display:flex;align-items:flex-end;justify-content:space-between;gap:1mm}" +
+               ".eti-idi{display:inline-block;font-weight:700;font-size:" + m.nom + "mm;border:0.35mm solid #000;" +
+               "border-radius:0.8mm;padding:0.2mm 0.9mm;line-height:1.1}" +
+               ".eti-pre{font-weight:700;font-size:" + m.pre + "mm;text-align:right;line-height:1}";
+    }
 
-                var cod = document.createElement("div");
-                cod.className = "et-codigo";
-                var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                cod.appendChild(svg);
-                try {
-                    JsBarcode(svg, p.codigo, {
-                        format: "CODE128", width: 2, height: 40,
-                        displayValue: true, fontSize: 14, margin: 0, textMargin: 1
-                    });
-                } catch (e) {
-                    cod.textContent = p.codigo;
-                }
+    function lista() {
+        const out = [];
+        cola.forEach(c => { const p = porId.get(c.id); if (p) for (let i = 0; i < c.copias; i++) out.push(p); });
+        return out;
+    }
 
-                et.appendChild(nombre);
-                et.appendChild(precio);
-                et.appendChild(cod);
-                hoja.appendChild(et);
-                total++;
+    // ---------- impresión (en un marco aparte, con el tamaño exacto de la etiqueta) ----------
+    function documentoImpresion(items, w, h, modo) {
+        let paginas;
+        if (modo === "rollo") {
+            paginas = "@page{size:" + w + "mm " + h + "mm;margin:0}" +
+                      ".eti{height:" + (h - 0.3) + "mm;break-after:page;page-break-after:always}" +
+                      ".eti:last-child{break-after:auto;page-break-after:auto}";
+        } else {
+            paginas = "@page{size:letter;margin:8mm}" +
+                      ".eti{display:inline-flex;margin:0 2mm 2mm 0;outline:0.2mm dashed #aaa;vertical-align:top;break-inside:avoid}";
+        }
+        return '<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas</title><style>' +
+               "html,body{margin:0;padding:0;background:#fff}" + cssEtiqueta(w, h) + paginas +
+               "</style></head><body>" + items.map(etiquetaHTML).join("") + "</body></html>";
+    }
+
+    function imprimir() {
+        const items = lista();
+        if (!items.length) return;
+        const [w, h] = tamano();
+        const marco = document.createElement("iframe");
+        marco.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+        marco.onload = function () {
+            marco.contentWindow.focus();
+            marco.contentWindow.print();
+            setTimeout(() => marco.remove(), 60000);
+        };
+        marco.srcdoc = documentoImpresion(items, w, h, el("modo").value);
+        document.body.appendChild(marco);
+        msg("Se abrió la ventana de impresión. Márgenes: Ninguno · Escala: 100%.", "text-muted");
+    }
+
+    // ---------- imagen PNG (para apps de mini impresoras) ----------
+    function envolver(g, texto, ancho, maxLineas) {
+        const palabras = String(texto).split(/\s+/);
+        const lineas = [];
+        let actual = "";
+        for (const palabra of palabras) {
+            const prueba = actual ? actual + " " + palabra : palabra;
+            if (g.measureText(prueba).width <= ancho || !actual) { actual = prueba; }
+            else { lineas.push(actual); actual = palabra; }
+        }
+        if (actual) lineas.push(actual);
+        if (lineas.length > maxLineas) {
+            lineas.length = maxLineas;
+            let ult = lineas[maxLineas - 1];
+            while (ult.length > 1 && g.measureText(ult + "…").width > ancho) ult = ult.slice(0, -1);
+            lineas[maxLineas - 1] = ult + "…";
+        }
+        return lineas;
+    }
+
+    function canvasEtiqueta(p, w, h) {
+        const m = medidas(h);
+        const W = Math.round(w * K), H = Math.round(h * K);
+        const c = document.createElement("canvas");
+        c.width = W; c.height = H;
+        const g = c.getContext("2d");
+        g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+        g.fillStyle = "#000";
+
+        const pad = Math.round(m.pad * K);
+        const nomPx = Math.round(m.nom * K);
+        const prePx = Math.round(m.pre * K);
+        const fuente = "Arial, Helvetica, sans-serif";
+
+        g.textBaseline = "top"; g.textAlign = "left";
+        g.font = "bold " + nomPx + "px " + fuente;
+        let y = pad;
+        envolver(g, p.nombre, W - 2 * pad, 2).forEach(l => { g.fillText(l, pad, y); y += Math.round(nomPx * 1.15); });
+
+        g.textBaseline = "alphabetic"; g.textAlign = "right";
+        g.font = "bold " + prePx + "px " + fuente;
+        const baseY = H - pad - Math.round(prePx * 0.12);
+        g.fillText("$" + p.precio, W - pad, baseY);
+
+        if (p.idioma) {
+            g.font = "bold " + nomPx + "px " + fuente;
+            g.textAlign = "left";
+            const tw = g.measureText(p.idioma).width;
+            const px = Math.round(0.9 * K), grosor = Math.max(2, Math.round(0.35 * K));
+            g.lineWidth = grosor;
+            g.strokeRect(pad + grosor / 2, baseY - nomPx - px / 2 - grosor / 2, tw + 2 * px, nomPx + px + grosor);
+            g.fillText(p.idioma, pad + px + grosor / 2, baseY - px / 4);
+        }
+
+        const top = y + Math.round(pad / 2);
+        const bottom = H - pad - prePx - Math.round(pad / 2);
+        const areaW = W - 2 * pad, areaH = bottom - top;
+        if (p.codigo && areaH > 24) {
+            try {
+                const fontPx = Math.max(12, Math.round(h * 0.07 * K));
+                const sonda = document.createElement("canvas");
+                JsBarcode(sonda, p.codigo, { format: "CODE128", width: 1, margin: 0, displayValue: false });
+                const modulo = Math.max(1, Math.floor(areaW / sonda.width));
+                const bc = document.createElement("canvas");
+                JsBarcode(bc, p.codigo, {
+                    format: "CODE128", width: modulo, height: Math.max(10, areaH - fontPx - 6),
+                    margin: 0, displayValue: true, fontSize: fontPx, textMargin: 2, font: "Arial",
+                });
+                g.imageSmoothingEnabled = false;
+                let dw = bc.width, dh = bc.height;
+                if (dw > areaW) { dh = Math.round(dh * areaW / dw); dw = areaW; }
+                g.drawImage(bc, Math.round(pad + (areaW - dw) / 2), top, dw, dh);
+            } catch (e) { /* código no válido: se imprime sin barras */ }
+        }
+        return c;
+    }
+
+    function unicos() {
+        return cola.map(c => porId.get(c.id)).filter(Boolean);
+    }
+
+    function aBlob(canvas) {
+        return new Promise(res => canvas.toBlob(res, "image/png"));
+    }
+
+    function nombreArchivo(p) {
+        return "etiqueta-" + (p.codigo || p.id).toString().replace(/[^A-Za-z0-9_-]/g, "") + ".png";
+    }
+
+    async function descargarPng() {
+        const [w, h] = tamano();
+        const prods = unicos();
+        for (const p of prods) {
+            const blob = await aBlob(canvasEtiqueta(p, w, h));
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = nombreArchivo(p);
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            await new Promise(r => setTimeout(r, 300));
+        }
+        msg("Listo. Abre la imagen en la app de tu impresora y elige cuántas copias imprimir.", "text-muted");
+    }
+
+    async function compartir() {
+        const [w, h] = tamano();
+        const archivos = [];
+        for (const p of unicos()) {
+            const blob = await aBlob(canvasEtiqueta(p, w, h));
+            archivos.push(new File([blob], nombreArchivo(p), { type: "image/png" }));
+        }
+        try {
+            if (navigator.canShare && navigator.canShare({ files: archivos })) {
+                await navigator.share({ files: archivos, title: "Etiquetas" });
+            } else {
+                msg("Este navegador no permite compartir imágenes. Usa «Descargar como imagen».", "text-danger");
             }
-        });
-
-        totalEl.textContent = total;
-        btnImprimir.disabled = total === 0;
-        vacio.style.display = total === 0 ? "" : "none";
+        } catch (e) { /* el usuario canceló */ }
     }
 
-    // ---- Lista de productos ----
-    function dibujarLista() {
-        var q = normalizar(buscador.value.trim());
-        lista.innerHTML = "";
-        var mostrados = 0, coincidencias = 0;
+    // ---------- pantalla ----------
+    function renderCola() {
+        const tbody = el("cola");
+        tbody.querySelectorAll("tr[data-id]").forEach(tr => tr.remove());
+        el("cola-vacia").style.display = cola.length ? "none" : "";
+        cola.forEach(c => {
+            const p = porId.get(c.id);
+            if (!p) return;
+            const tr = document.createElement("tr");
+            tr.dataset.id = c.id;
 
-        catalogo.forEach(function (p) {
-            if (q && normalizar(p.nombre + " " + p.codigo).indexOf(q) === -1) { return; }
-            coincidencias++;
-            if (mostrados >= 60) { return; }
-            mostrados++;
+            const tdN = document.createElement("td");
+            tdN.textContent = p.nombre;
+            const sub = document.createElement("div");
+            sub.className = "small " + (p.codigo ? "text-muted" : "text-danger");
+            sub.textContent = (p.codigo || "Sin código de barras") + " · $" + p.precio + " · stock " + p.stock;
+            tdN.appendChild(sub);
 
-            var fila = document.createElement("div");
-            fila.className = "list-group-item d-flex justify-content-between align-items-center gap-2";
-
-            var izq = document.createElement("div");
-            izq.style.minWidth = "0";
-            var nombre = document.createElement("div");
-            nombre.className = "text-truncate";
-            nombre.textContent = p.nombre;
-            var det = document.createElement("div");
-            det.className = "small text-muted";
-            det.textContent = (p.codigo || "sin código") + " · " + dinero(p.precio) + " · stock " + p.stock;
-            izq.appendChild(nombre);
-            izq.appendChild(det);
-
-            var der = document.createElement("div");
-            der.className = "d-flex align-items-center gap-1";
-
-            var input = document.createElement("input");
-            input.type = "number";
-            input.min = "0";
-            input.max = String(MAX_POR_PRODUCTO);
-            input.className = "form-control form-control-sm";
-            input.style.width = "70px";
-            input.value = copias[p.id] || 0;
-            input.disabled = !p.codigo;
-            input.addEventListener("input", function () {
-                var n = parseInt(input.value, 10);
-                if (isNaN(n) || n < 0) { n = 0; }
-                n = Math.min(n, MAX_POR_PRODUCTO);
-                if (n === 0) { delete copias[p.id]; } else { copias[p.id] = n; }
-                dibujarHoja();
+            const tdC = document.createElement("td");
+            const inp = document.createElement("input");
+            inp.type = "number"; inp.min = "1"; inp.max = "500"; inp.value = c.copias;
+            inp.className = "form-control form-control-sm";
+            inp.addEventListener("input", () => {
+                c.copias = Math.min(500, Math.max(1, parseInt(inp.value, 10) || 1));
+                actualizar(false);
             });
+            tdC.appendChild(inp);
 
-            var igual = document.createElement("button");
-            igual.type = "button";
-            igual.className = "btn btn-sm btn-outline-secondary";
-            igual.textContent = "= stock";
-            igual.title = "Una etiqueta por cada pieza en stock";
-            igual.disabled = !p.codigo || p.stock < 1;
-            igual.addEventListener("click", function () {
-                copias[p.id] = Math.min(p.stock, MAX_POR_PRODUCTO);
-                input.value = copias[p.id];
-                dibujarHoja();
-            });
+            const tdX = document.createElement("td");
+            const x = document.createElement("button");
+            x.type = "button"; x.className = "btn btn-sm btn-outline-danger";
+            x.innerHTML = '<i class="bi bi-x-lg"></i>';
+            x.onclick = () => { cola = cola.filter(o => o !== c); actualizar(true); };
+            tdX.appendChild(x);
 
-            der.appendChild(input);
-            der.appendChild(igual);
-            fila.appendChild(izq);
-            fila.appendChild(der);
-            lista.appendChild(fila);
+            tr.append(tdN, tdC, tdX);
+            tbody.appendChild(tr);
         });
-
-        avisoLista.textContent = coincidencias > mostrados
-            ? "Mostrando " + mostrados + " de " + coincidencias + ". Escribe para filtrar."
-            : (coincidencias === 0 ? "No hay productos con ese nombre o código." : "");
     }
 
-    // ---- Eventos ----
-    buscador.addEventListener("input", dibujarLista);
-    tamano.addEventListener("change", function () { guardarAjustes(); dibujarHoja(); });
-    ancho.addEventListener("input", function () { tamano.value = "otro"; guardarAjustes(); dibujarHoja(); });
-    alto.addEventListener("input", function () { tamano.value = "otro"; guardarAjustes(); dibujarHoja(); });
-    modos.forEach(function (m) { m.addEventListener("change", function () { guardarAjustes(); dibujarHoja(); }); });
-    btnImprimir.addEventListener("click", function () { window.print(); });
-    btnLimpiar.addEventListener("click", function () {
-        copias = {};
-        dibujarLista();
-        dibujarHoja();
-    });
-
-    // Desde la lista de productos: ?producto=12&copias=3
-    var params = new URLSearchParams(window.location.search);
-    var pre = params.get("producto");
-    if (pre && porId[pre] && porId[pre].codigo) {
-        var n = parseInt(params.get("copias") || "1", 10);
-        if (isNaN(n) || n < 1) { n = 1; }
-        copias[pre] = Math.min(n, MAX_POR_PRODUCTO);
+    function vistaPrevia() {
+        const cont = el("vista");
+        const p = cola.length ? porId.get(cola[0].id) : null;
+        if (!p) { cont.className = "text-muted small"; cont.textContent = "Agrega un producto para ver su etiqueta."; return; }
+        const [w, h] = tamano();
+        cont.className = "";
+        cont.innerHTML = '<style id="css-vista">' + cssEtiqueta(w, h) + "</style>" +
+                         '<div style="border:1px solid #bbb;display:inline-block">' + etiquetaHTML(p) + "</div>";
     }
 
-    dibujarLista();
-    dibujarHoja();
+    function actualizar(redibujarCola) {
+        if (redibujarCola) renderCola();
+        const total = lista().length;
+        el("total-etiquetas").textContent = total;
+        const hay = total > 0;
+        el("btn-imprimir").disabled = !hay;
+        el("btn-png").disabled = !hay;
+        el("btn-compartir").disabled = !hay;
+        el("custom-tam").style.display = el("preset").value === "custom" ? "" : "none";
+        vistaPrevia();
+        guardarCfg();
+        const sinCodigo = unicos().filter(p => !p.codigo).length;
+        msg(sinCodigo ? sinCodigo + " producto(s) no tienen código de barras: la etiqueta saldrá solo con nombre y precio." : "", "text-danger");
+    }
+
+    function agregar(id, copias) {
+        const c = cola.find(o => o.id === id);
+        if (c) c.copias = Math.min(500, c.copias + copias);
+        else cola.push({ id: id, copias: Math.min(500, Math.max(1, copias)) });
+        actualizar(true);
+    }
+
+    // ---------- búsqueda / escáner ----------
+    const buscador = el("buscador"), resultados = el("resultados");
+    function buscar(texto, enter) {
+        resultados.innerHTML = "";
+        const q = texto.trim().toUpperCase();
+        if (!q) return;
+        if (enter) {
+            const exacto = catalogo.find(p => p.codigo && p.codigo.toUpperCase() === q);
+            if (exacto) { agregar(exacto.id, 1); buscador.value = ""; return; }
+        }
+        const coinc = catalogo.filter(p => p.nombre.toUpperCase().includes(q) || (p.codigo && p.codigo.toUpperCase().includes(q))).slice(0, 8);
+        if (!coinc.length) {
+            const d = document.createElement("div");
+            d.className = "list-group-item text-muted";
+            d.textContent = "Sin resultados.";
+            resultados.appendChild(d);
+            return;
+        }
+        coinc.forEach(p => {
+            const b = document.createElement("button");
+            b.type = "button"; b.className = "list-group-item list-group-item-action d-flex justify-content-between";
+            const s1 = document.createElement("span"); s1.textContent = p.nombre;
+            const s2 = document.createElement("span"); s2.className = "text-muted small"; s2.textContent = p.codigo || "sin código";
+            b.append(s1, s2);
+            b.onclick = () => { agregar(p.id, 1); resultados.innerHTML = ""; buscador.value = ""; buscador.focus(); };
+            resultados.appendChild(b);
+        });
+    }
+    buscador.addEventListener("input", () => buscar(buscador.value, false));
+    buscador.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscar(buscador.value, true); } });
+
+    ["modo", "preset", "ancho", "alto"].forEach(id => el(id).addEventListener("input", () => actualizar(false)));
+    el("btn-imprimir").addEventListener("click", imprimir);
+    el("btn-png").addEventListener("click", descargarPng);
+    el("btn-compartir").addEventListener("click", compartir);
+    if (navigator.share) el("btn-compartir").style.display = "";
+
+    // ---------- preselección desde el listado: ?producto=ID&copias=N ----------
+    const qs = new URLSearchParams(location.search);
+    const pre = parseInt(qs.get("producto"), 10);
+    if (pre && porId.has(pre)) agregar(pre, parseInt(qs.get("copias"), 10) || 1);
+    else actualizar(true);
 })();
 </script>
 {% endblock %}

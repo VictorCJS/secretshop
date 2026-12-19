@@ -1627,6 +1627,7 @@ def panel_etiquetas(request):
             "precio": f"{p.precio_final:.2f}",
             "codigo": p.codigo_barras or "",
             "stock": p.stock,
+            "idioma": p.idioma.upper() if p.idioma and p.idioma != "otro" else "",
         }
         for p in productos
     ]
